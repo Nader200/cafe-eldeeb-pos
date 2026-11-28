@@ -21,7 +21,12 @@ export default function CustomerMenuView({ onBackToPOS }: CustomerMenuViewProps)
   const [orderSentSuccess, setOrderSentSuccess] = useState<boolean>(false);
 
   useEffect(() => {
-    loadData();
+    const initMenu = async () => {
+      await dbService.loadFromServer();
+      loadData();
+    };
+    initMenu();
+
     const params = new URLSearchParams(window.location.search);
     const urlTable = params.get('table');
     if (urlTable) {
@@ -34,12 +39,10 @@ export default function CustomerMenuView({ onBackToPOS }: CustomerMenuViewProps)
     window.addEventListener('cafe_db_synced_remote', handleSync);
     window.addEventListener('storage', handleSync);
 
-    const timer = setInterval(() => {
-      const p = dbService.getProducts();
-      if (p.length > 0) {
-        setProducts(p);
-      }
-    }, 1000);
+    const timer = setInterval(async () => {
+      await dbService.loadFromServer();
+      loadData();
+    }, 2000);
 
     return () => {
       window.removeEventListener('cafe_db_synced_remote', handleSync);
