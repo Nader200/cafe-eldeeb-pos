@@ -1164,6 +1164,43 @@ export const dbService = {
       }
     }
 
+    if (uniqueList.length === 0) {
+      const defaultCats: Category[] = [
+        {
+          id: 'cat_default_hot',
+          name_ar: 'مشروبات ساخنة',
+          name_en: 'Hot Drinks',
+          image: '☕',
+          display_order: 1,
+          is_active: true,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString()
+        },
+        {
+          id: 'cat_default_shisha',
+          name_ar: 'الشيشة',
+          name_en: 'Shisha',
+          image: '🔥',
+          display_order: 2,
+          is_active: true,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString()
+        },
+        {
+          id: 'cat_default_cold',
+          name_ar: 'مشروبات باردة',
+          name_en: 'Cold Drinks',
+          image: '🥤',
+          display_order: 3,
+          is_active: true,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString()
+        }
+      ];
+      try { localStorage.setItem(KEYS.CATEGORIES, JSON.stringify(defaultCats)); } catch (e) {}
+      return defaultCats;
+    }
+
     if (uniqueList.length !== list.length) {
       try { localStorage.setItem(KEYS.CATEGORIES, JSON.stringify(uniqueList)); } catch (e) {}
     }
@@ -1232,6 +1269,89 @@ export const dbService = {
         
         uniqueList.push(p);
       }
+    }
+
+    if (uniqueList.length === 0) {
+      const defaultProds: Product[] = [
+        {
+          id: 'prod_default_coffee',
+          category_id: 'cat_default_hot',
+          name_ar: 'قهوة تركي مظبوط',
+          name_en: 'Turkish Coffee',
+          barcode: '1001',
+          image: '☕',
+          selling_price: 20,
+          cost_price: 10,
+          current_stock: 99999,
+          minimum_stock: 5,
+          unit: 'كوب',
+          is_favorite: true,
+          is_available: true,
+          notes: '',
+          is_raw_material: false,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString()
+        },
+        {
+          id: 'prod_default_tea',
+          category_id: 'cat_default_hot',
+          name_ar: 'شاي كشري',
+          name_en: 'Tea',
+          barcode: '1002',
+          image: '🫖',
+          selling_price: 10,
+          cost_price: 5,
+          current_stock: 99999,
+          minimum_stock: 5,
+          unit: 'كوب',
+          is_favorite: true,
+          is_available: true,
+          notes: '',
+          is_raw_material: false,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString()
+        },
+        {
+          id: 'prod_default_shisha',
+          category_id: 'cat_default_shisha',
+          name_ar: 'معسل زغلول',
+          name_en: 'Shisha Zagloul',
+          barcode: '1003',
+          image: '🔥',
+          selling_price: 15,
+          cost_price: 7,
+          current_stock: 99999,
+          minimum_stock: 5,
+          unit: 'حجر',
+          is_favorite: true,
+          is_available: true,
+          notes: '',
+          is_raw_material: false,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString()
+        },
+        {
+          id: 'prod_default_juice',
+          category_id: 'cat_default_cold',
+          name_ar: 'عصير مانجو طبيعي',
+          name_en: 'Mango Juice',
+          barcode: '1004',
+          image: '🥤',
+          selling_price: 35,
+          cost_price: 15,
+          current_stock: 99999,
+          minimum_stock: 5,
+          unit: 'كوب',
+          is_favorite: true,
+          is_available: true,
+          notes: '',
+          is_raw_material: false,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString()
+        }
+      ];
+      try { localStorage.setItem(KEYS.PRODUCTS, JSON.stringify(defaultProds)); } catch (e) {}
+      return defaultProds;
     }
 
     if (uniqueList.length !== list.length) {

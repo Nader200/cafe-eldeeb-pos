@@ -27,6 +27,25 @@ export default function CustomerMenuView({ onBackToPOS }: CustomerMenuViewProps)
     if (urlTable) {
       setTableNumber(urlTable);
     }
+
+    const handleSync = () => {
+      loadData();
+    };
+    window.addEventListener('cafe_db_synced_remote', handleSync);
+    window.addEventListener('storage', handleSync);
+
+    const timer = setInterval(() => {
+      const p = dbService.getProducts();
+      if (p.length > 0) {
+        setProducts(p);
+      }
+    }, 1000);
+
+    return () => {
+      window.removeEventListener('cafe_db_synced_remote', handleSync);
+      window.removeEventListener('storage', handleSync);
+      clearInterval(timer);
+    };
   }, []);
 
   const loadData = () => {
