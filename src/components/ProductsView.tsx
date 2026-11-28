@@ -383,7 +383,7 @@ export default function ProductsView({ onShowSuccessAlert, onShowWarningAlert }:
           
           <button
             onClick={() => {
-              const menuUrl = `${window.location.origin}${window.location.pathname}?view=customer-menu`;
+              const menuUrl = `${window.location.origin}/?view=customer-menu`;
               navigator.clipboard.writeText(menuUrl);
               onShowSuccessAlert('📋 تم نسخ رابط المنيو الذاتي للعملاء بنجاح! يمكنك إرساله للعملاء لطلب المشروبات والأصناف مباشرة عبر الواتساب 📱');
             }}
@@ -395,7 +395,7 @@ export default function ProductsView({ onShowSuccessAlert, onShowWarningAlert }:
           
           <button
             onClick={() => {
-              const menuUrl = `${window.location.origin}${window.location.pathname}?view=customer-menu`;
+              const menuUrl = `${window.location.origin}/?view=customer-menu`;
               window.open(menuUrl, '_blank');
             }}
             className="px-3.5 py-2.5 bg-luxury-bg border border-gray-800 hover:border-gold-600 text-gold-400 hover:text-white text-xs font-bold rounded-xl transition-all cursor-pointer shadow-md flex items-center gap-1"
