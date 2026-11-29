@@ -31,12 +31,14 @@ import { dbService, safeStorage } from '../dbService';
 const localStorage = safeStorage;
 import { AppSettings } from '../types';
 import {
+  ACTIVE_FIREBASE_PROJECT_ID,
   DEFAULT_GOOGLE_CLIENT_ID,
   GoogleDriveUser,
   GoogleDriveBackupFile,
   initGoogleDriveAuth,
   clearCachedGoogleDriveUser,
-  signInWithFirebaseGooglePopup,
+  consumeGoogleDriveRedirectResult,
+  signInWithFirebaseGoogleRedirect,
   listGoogleDriveBackups,
   uploadBackupToGoogleDrive,
   downloadBackupFromGoogleDrive,
@@ -139,6 +141,11 @@ export default function GoogleDriveBackupView({
   // Local File Upload Ref
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
+  const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+  const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+  const isVercelDeployment = currentHost.includes('vercel.app');
+
   // Load cloud backups & subscribe to auth state changes
   useEffect(() => {
     const s = dbService.getSettings();
@@ -160,6 +167,27 @@ export default function GoogleDriveBackupView({
       fetchBackupsFromDrive(savedUser);
     } else {
       setNeedsAuth(true);
+      // Complete any pending redirect sign-in from standalone laptop tab
+      consumeGoogleDriveRedirectResult()
+        .then((redirectedUser) => {
+          if (redirectedUser && redirectedUser.accessToken) {
+            saveGoogleDriveUser(redirectedUser);
+            setGoogleUser(redirectedUser);
+            setIsConnected(true);
+            setNeedsAuth(false);
+            setDiagnosticStatus(`✅ تم ربط حساب Google Drive بنجاح (${redirectedUser.email})`);
+            onShowSuccessAlert(`🎉 تم ربط حساب Google Drive بنجاح (${redirectedUser.email})!`);
+            fetchBackupsFromDrive(redirectedUser);
+          }
+        })
+        .catch((err: any) => {
+          const msg = err?.message || 'تعذر إتمام الربط بعد إعادة التوجيه.';
+          if (msg.includes('ORIGIN_MISMATCH') || msg.includes('origin_mismatch') || msg.includes('unauthorized-domain')) {
+            setOriginMismatchError(typeof window !== 'undefined' ? window.location.hostname : '');
+          }
+          setDiagnosticStatus(`❌ خطأ: ${msg}`);
+          onShowWarningAlert(msg);
+        });
     }
 
     const unsubscribe = initGoogleDriveAuth(
@@ -235,16 +263,15 @@ export default function GoogleDriveBackupView({
       if (
         msg.includes('ORIGIN_MISMATCH') ||
         msg.includes('origin_mismatch') ||
-        msg.includes('unauthorized-domain') ||
-        msg.includes('400')
+        msg.includes('unauthorized-domain')
       ) {
-        setOriginMismatchError(typeof window !== 'undefined' ? window.location.origin : '');
+        setOriginMismatchError(currentHost || currentOrigin);
       }
       if (msg.includes('حظر النافذة المنبثقة') || msg.includes('popup-blocked') || msg.includes('popup_failed_to_open')) {
         setPopupBlockedHelp(true);
       }
       setDiagnosticStatus(`❌ خطأ: ${msg}`);
-      onShowWarningAlert(msg.includes('ORIGIN_MISMATCH') ? 'تنبيه: يتطلب تفعيل نطاق الموقع في إعدادات Google Cloud / Firebase (انظر الإرشادات بالأسفل).' : msg);
+      onShowWarningAlert(msg.includes('ORIGIN_MISMATCH') ? `تنبيه: النطاق الحالي (${currentHost}) غير مفعّل في مشروع Firebase (${ACTIVE_FIREBASE_PROJECT_ID}).` : msg);
     } finally {
       setIsConnectingDrive(false);
     }
@@ -269,38 +296,43 @@ export default function GoogleDriveBackupView({
     );
   };
 
-  const handleConnectWithFirebasePopup = async () => {
+  const handleConnectWithRedirect = async () => {
     setIsConnectingDrive(true);
     setOriginMismatchError(null);
-    setDiagnosticStatus('جاري فتح نافذة تسجيل الدخول بحساب Google...');
+    setPopupBlockedHelp(false);
+    setDiagnosticStatus('جاري التحويل إلى صفحة تسجيل الدخول الآمنة في Google...');
     try {
-      const user = await signInWithFirebaseGooglePopup();
-      if (!user || !user.accessToken) {
-        throw new Error('لم يتم استلام تصريح Google Drive.');
-      }
-      saveGoogleDriveUser(user);
-      setGoogleUser(user);
-      setIsConnected(true);
-      setNeedsAuth(false);
-      setOriginMismatchError(null);
-      onShowSuccessAlert(`🎉 تم ربط حساب Google Drive بنجاح (${user.email})!`);
-      setDiagnosticStatus(`✅ متصل بحساب: ${user.email}`);
-      await fetchBackupsFromDrive(user);
+      await signInWithFirebaseGoogleRedirect();
     } catch (err: any) {
-      console.error('[GoogleDriveBackupView] Firebase popup connect error:', err);
-      const msg = err?.message || 'فشل الاتصال بـ Google Drive.';
+      console.error('[GoogleDriveBackupView] Firebase redirect connect error:', err);
+      const msg = err?.message || 'فشل الاتصال بـ Google Drive عبر إعادة التوجيه.';
       if (
         msg.includes('ORIGIN_MISMATCH') ||
-        msg.includes('unauthorized-domain') ||
-        msg.includes('400')
+        msg.includes('origin_mismatch') ||
+        msg.includes('unauthorized-domain')
       ) {
-        setOriginMismatchError(typeof window !== 'undefined' ? window.location.origin : '');
+        setOriginMismatchError(currentHost || currentOrigin);
       }
       setDiagnosticStatus(`❌ خطأ: ${msg}`);
       onShowWarningAlert(msg);
-    } finally {
       setIsConnectingDrive(false);
     }
+  };
+
+  const handleClearCacheAndReload = async () => {
+    try {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister()));
+      }
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+    } catch {
+      // Ignore cache clear failures
+    }
+    window.location.reload();
   };
 
   const handleDisconnectGoogleDrive = () => {
@@ -701,17 +733,52 @@ export default function GoogleDriveBackupView({
                     disabled={isConnectingDrive}
                     loading={isConnectingDrive}
                   />
+                  {!isInIframe && (
+                    <button
+                      type="button"
+                      onClick={handleConnectWithRedirect}
+                      disabled={isConnectingDrive}
+                      className="px-3 py-2 bg-luxury-card border border-gold-500/40 hover:border-gold-500 text-gold-400 text-[11px] font-bold rounded-full transition-all cursor-pointer disabled:opacity-50"
+                      title="بديل لا يحتاج للنوافذ المنبثقة"
+                    >
+                      ربط بدون نافذة منبثقة
+                    </button>
+                  )}
                 </div>
               )}
             </div>
           </div>
         </div>
 
+        {/* Proactive Environment / Standalone Tab Hint for Laptop */}
+        {(!isConnected || needsAuth || !googleUser) && (isInIframe || isVercelDeployment) && (
+          <div className="mt-4 p-3.5 bg-luxury-bg/80 border border-gold-500/30 rounded-2xl flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2 text-gray-300 leading-relaxed">
+              <Info className="w-4 h-4 text-gold-400 shrink-0" />
+              <span>
+                {isVercelDeployment
+                  ? 'أنت تفتح التطبيق عبر رابط Vercel. تأكد من رفع آخر تحديث للكود إلى Vercel أو استخدم رابط المعاينة المباشر المربوط بمشروع النظام.'
+                  : 'أنت تستخدم التطبيق داخل إطار المعاينة؛ على اللاب توب يُفضّل فتح التطبيق في تبويب متصفح مستقل حتى لا يمنع المتصفح نافذة تسجيل الدخول بحساب Google.'}
+              </span>
+            </div>
+            {isInIframe && (
+              <a
+                href={window.location.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-1.5 bg-gold-600 hover:bg-gold-500 text-black font-extrabold text-[11px] rounded-xl transition-all shrink-0"
+              >
+                فتح في تبويب مستقل ↗
+              </a>
+            )}
+          </div>
+        )}
+
         {diagnosticStatus && (
           <div className="mt-3 p-3 bg-luxury-bg/80 border border-gray-800 rounded-2xl flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
             <span className="text-gray-300 break-words flex-1">{diagnosticStatus}</span>
             <div className="flex items-center gap-2 shrink-0">
-              {typeof window !== 'undefined' && window.self !== window.top && (
+              {isInIframe && (
                 <a
                   href={window.location.href}
                   target="_blank"
@@ -723,8 +790,15 @@ export default function GoogleDriveBackupView({
               )}
               <button
                 type="button"
+                onClick={handleClearCacheAndReload}
+                className="px-2.5 py-1 bg-gray-800 hover:bg-gray-700 text-gray-200 rounded-lg text-[10px] font-sans font-bold transition-all cursor-pointer"
+              >
+                تحديث الكاش ↻
+              </button>
+              <button
+                type="button"
                 onClick={() => setDiagnosticStatus(null)}
-                className="text-gray-500 hover:text-white text-[10px] px-2 py-0.5 font-sans"
+                className="text-gray-500 hover:text-white text-[10px] px-2 py-0.5 font-sans cursor-pointer"
               >
                 إغلاق
               </button>
@@ -737,7 +811,7 @@ export default function GoogleDriveBackupView({
             <div className="flex items-start justify-between gap-3 mb-3">
               <div className="flex items-center gap-2.5 text-amber-400 font-extrabold text-sm">
                 <AlertTriangle className="w-5 h-5 shrink-0 text-amber-400" />
-                <span>طريقة السماح بالنوافذ المنبثقة (Pop-ups) في متصفح اللاب توب</span>
+                <span>طريقة السماح بالنوافذ المنبثقة (Pop-ups) أو الربط بدونها</span>
               </div>
               <button
                 type="button"
@@ -759,9 +833,21 @@ export default function GoogleDriveBackupView({
                 أو اضغط على أيقونة القفل/الإعدادات بجانب رابط الموقع ⬅️ <strong>إعدادات الموقع (Site settings)</strong> ⬅️ غيّر خيار <strong>النوافذ المنبثقة (Pop-ups and redirects)</strong> إلى <strong>سماح (Allow)</strong>.
               </li>
               <li>
-                بعد ذلك اضغط مجدداً على زر <strong>Sign in with Google</strong> أعلاه.
+                أو يمكنك تخطي النوافذ المنبثقة تماماً بالضغط على زر <strong>ربط بدون نافذة منبثقة</strong> بعد فتح التطبيق في تبويب مستقل.
               </li>
             </ol>
+            {!isInIframe && (
+              <div className="mt-3 pt-3 border-t border-amber-500/20 flex justify-end">
+                <button
+                  type="button"
+                  onClick={handleConnectWithRedirect}
+                  disabled={isConnectingDrive}
+                  className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs rounded-xl transition-all cursor-pointer"
+                >
+                  ربط الآن بدون نافذة منبثقة ➔
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -770,7 +856,7 @@ export default function GoogleDriveBackupView({
             <div className="flex items-start justify-between gap-3 mb-3">
               <div className="flex items-center gap-2.5 text-amber-400 font-extrabold text-sm">
                 <AlertTriangle className="w-5 h-5 shrink-0 text-amber-400" />
-                <span>تنبيه هام: النطاق الحالي غير مضاف في النطاقات المعتمدة أو الصفحة تحتاج تحديث</span>
+                <span>تنبيه هام: النطاق الحالي غير مضاف في النطاقات المعتمدة للمشروع الفعلي</span>
               </div>
               <button
                 type="button"
@@ -782,18 +868,22 @@ export default function GoogleDriveBackupView({
               </button>
             </div>
 
-            <p className="text-gray-300 text-xs leading-relaxed mb-4">
-              لإتمام الربط مع Google Drive من هذا النطاق بأمان، تأكد من تحديث الصفحة (Ctrl+F5) إذا كنت تستخدم رابط النظام الأساسي، أو أضف النطاق التالي في إعدادات النطاقات المعتمدة (Authorized domains) بلوحة Firebase:
+            <p className="text-gray-300 text-xs leading-relaxed mb-3">
+              هذا الإصدار من التطبيق مربوط بمشروع Firebase رقم{' '}
+              <code className="bg-black/70 px-1.5 py-0.5 rounded text-gold-400 font-bold" dir="ltr">
+                {ACTIVE_FIREBASE_PROJECT_ID}
+              </code>
+              . إذا أضفت النطاق في مشروع آخر (مثل <code className="bg-black/70 px-1 rounded text-gray-200" dir="ltr">cafe-eldeeb-pos</code>) فلن يقبله المتصفح هنا إلا بعد إضافته داخل المشروع الصحيح التالي:
             </p>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 mb-4 bg-luxury-bg/90 p-3 rounded-2xl border border-amber-500/30">
               <span className="font-mono text-xs text-amber-300 font-bold flex-1 truncate px-2 select-all" dir="ltr">
-                {originMismatchError}
+                {originMismatchError.replace(/^https?:\/\//, '')}
               </span>
               <button
                 type="button"
                 onClick={() => {
-                  navigator.clipboard.writeText(originMismatchError);
+                  navigator.clipboard.writeText(originMismatchError.replace(/^https?:\/\//, ''));
                   setCopiedOrigin(true);
                   setTimeout(() => setCopiedOrigin(false), 3000);
                 }}
@@ -807,26 +897,34 @@ export default function GoogleDriveBackupView({
                 ) : (
                   <>
                     <FileText className="w-4 h-4" />
-                    <span>نسخ رابط الموقع</span>
+                    <span>نسخ اسم النطاق</span>
                   </>
                 )}
               </button>
             </div>
 
             <div className="bg-luxury-bg/60 p-4 rounded-2xl border border-gray-800 text-xs text-gray-300 space-y-2">
-              <p className="font-bold text-white text-xs mb-2">📌 خطوات الحل السريعة:</p>
+              <p className="font-bold text-white text-xs mb-2">📌 خطوات الحل الصحيحة:</p>
               <ol className="list-decimal list-inside space-y-1.5 text-gray-300 text-[11px] leading-relaxed">
                 <li>
-                  افتح <a href="https://console.firebase.google.com" target="_blank" rel="noreferrer" className="text-gold-400 underline font-bold hover:text-gold-300">Firebase Console</a> واختر المشروع الخاص بالتطبيق.
+                  افتح إعدادات المصادقة للمشروع الفعلي مباشرة:{' '}
+                  <a
+                    href={`https://console.firebase.google.com/project/${ACTIVE_FIREBASE_PROJECT_ID}/authentication/settings`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-gold-400 underline font-bold hover:text-gold-300"
+                  >
+                    فتح Firebase Console ({ACTIVE_FIREBASE_PROJECT_ID}) ↗
+                  </a>
                 </li>
                 <li>
-                  ادخل إلى <strong>Authentication</strong> ⬅️ <strong>Settings</strong> ⬅️ <strong>Authorized domains</strong>.
+                  من قسم <strong>Authorized domains</strong> اضغط <strong>Add domain</strong> وألصق اسم النطاق بدون https://:{' '}
+                  <code className="bg-black/60 px-1.5 py-0.5 rounded text-amber-300" dir="ltr">
+                    {originMismatchError.replace(/^https?:\/\//, '')}
+                  </code>
                 </li>
                 <li>
-                  اضغط <strong>Add domain</strong> وأضف اسم النطاق (بدون https://) مثل: <code className="bg-black/60 px-1.5 py-0.5 rounded text-amber-300" dir="ltr">{originMismatchError.replace(/^https?:\/\//, '')}</code>.
-                </li>
-                <li>
-                  إذا كنت تعمل على Vercel، تأكد أيضاً من رفع آخر تحديث للتطبيق أو استخدام رابط المعاينة المحدّث مباشرة.
+                  تأكد من مسح الكاش وإعادة تحميل الصفحة بالضغط على <strong>تحديث الكاش ↻</strong> إذا كانت الصفحة تحتفظ بإصدار قديم.
                 </li>
               </ol>
             </div>

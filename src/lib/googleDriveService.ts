@@ -7,7 +7,14 @@ import firebaseConfig from '../../firebase-applet-config.json';
 import { GoogleSignIn } from '@capawesome/capacitor-google-sign-in';
 import { Capacitor } from '@capacitor/core';
 import { auth } from './firebaseClient';
-import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, User } from 'firebase/auth';
+import {
+  GoogleAuthProvider,
+  getRedirectResult,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  User
+} from 'firebase/auth';
 
 export interface GoogleDriveUser {
   email: string;
@@ -32,6 +39,12 @@ export interface GoogleDriveBackupFile {
 
 const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const LEGACY_STALE_CLIENT_PREFIX = '864337937711-';
+
+export const ACTIVE_FIREBASE_PROJECT_ID =
+  (firebaseConfig as { projectId?: string }).projectId || 'gen-lang-client-0294038432';
+
+export const ACTIVE_FIREBASE_AUTH_DOMAIN =
+  (firebaseConfig as { authDomain?: string }).authDomain || 'gen-lang-client-0294038432.firebaseapp.com';
 
 export const DRIVE_SCOPES = [
   DRIVE_FILE_SCOPE,
@@ -138,11 +151,97 @@ function buildDriveProvider(forceAccountSelection: boolean = true): GoogleAuthPr
   DRIVE_SCOPES.forEach((scope) => provider.addScope(scope));
   if (forceAccountSelection) {
     provider.setCustomParameters({
-      prompt: 'select_account',
+      prompt: 'select_account consent',
       include_granted_scopes: 'true'
     });
   }
   return provider;
+}
+
+function mapFirebaseGoogleAuthError(err: any): Error {
+  const code = String(err?.code || '');
+  const msg = String(err?.message || '').toLowerCase();
+  const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+  const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+
+  if (code === 'auth/popup-blocked') {
+    return new Error('تم حظر النافذة المنبثقة من قِبل المتصفح. يرجى السماح بالنوافذ المنبثقة (Popups) أو استخدام خيار "الربط عبر إعادة التوجيه" في تبويب مستقل.');
+  }
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return new Error('تم إغلاق نافذة تسجيل الدخول قبل إتمام الربط. إذا أُغلقت تلقائياً جرّب فتح التطبيق في تبويب مستقل بالمتصفح.');
+  }
+  if (code === 'auth/unauthorized-domain' || msg.includes('unauthorized-domain')) {
+    return new Error(`ORIGIN_MISMATCH: ${currentHost || currentOrigin}`);
+  }
+  if (code === 'auth/operation-not-allowed') {
+    return new Error(`تسجيل الدخول عبر Google غير مفعّل في إعدادات Firebase Authentication للمشروع (${ACTIVE_FIREBASE_PROJECT_ID}).`);
+  }
+  if (code === 'auth/web-storage-unsupported' || code === 'auth/operation-not-supported-in-this-environment') {
+    return new Error('المتصفح يمنع تخزين جلسة المصادقة داخل الإطار المدمج. يرجى فتح التطبيق في تبويب مستقل بالمتصفح والمحاولة مجدداً.');
+  }
+  if (code === 'auth/account-exists-with-different-credential') {
+    return new Error('هذا البريد الإلكتروني مسجل بطريقة دخول أخرى في Firebase. يرجى المحاولة بحساب Google مختلف أو تفعيل ربط الحسابات.');
+  }
+  if (code === 'auth/network-request-failed') {
+    return new Error('تعذر الاتصال بخوادم المصادقة. تأكد من اتصال الإنترنت وعدم وجود حجب إضافي.');
+  }
+  if (code) {
+    return new Error(`تعذر إتمام الربط (${code}): ${err?.message || 'خطأ غير متوقع'}`);
+  }
+  return err instanceof Error ? err : new Error(String(err || 'خطأ غير متوقع'));
+}
+
+/**
+ * Consume pending Firebase Google redirect login result (when returning from redirect flow)
+ */
+export async function consumeGoogleDriveRedirectResult(): Promise<GoogleDriveUser | null> {
+  if (Capacitor.isNativePlatform()) {
+    return null;
+  }
+  try {
+    isSigningIn = true;
+    const result = await getRedirectResult(auth);
+    if (!result) {
+      return null;
+    }
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    const accessToken = credential?.accessToken;
+    if (!accessToken) {
+      throw new Error('لم يتم استلام صلاحية Google Drive بعد إعادة التوجيه. يرجى تحديد مربع الموافقة على Google Drive.');
+    }
+
+    const driveUser: GoogleDriveUser = {
+      accessToken,
+      expiresAt: Date.now() + 3500 * 1000,
+      email: result.user.email || 'user@google.com',
+      name: result.user.displayName || 'مستخدم Google',
+      picture: result.user.photoURL || undefined
+    };
+    setCachedGoogleDriveUser(driveUser);
+    return driveUser;
+  } catch (err: any) {
+    console.warn('[Firebase Google Redirect] Result notice:', err);
+    throw mapFirebaseGoogleAuthError(err);
+  } finally {
+    isSigningIn = false;
+  }
+}
+
+/**
+ * Redirect-based sign-in fallback for standalone laptop tabs when browser blocks popups
+ */
+export async function signInWithFirebaseGoogleRedirect(): Promise<void> {
+  if (typeof window !== 'undefined' && window.self !== window.top) {
+    throw new Error('لا يمكن استخدام إعادة التوجيه داخل الإطار المدمج. اضغط أولاً على "فتح في تبويب مستقل بالمتصفح".');
+  }
+  try {
+    isSigningIn = true;
+    const provider = buildDriveProvider(true);
+    await signInWithRedirect(auth, provider);
+  } catch (err: any) {
+    isSigningIn = false;
+    throw mapFirebaseGoogleAuthError(err);
+  }
 }
 
 /**
@@ -176,30 +275,7 @@ export async function signInWithFirebaseGooglePopup(): Promise<GoogleDriveUser |
     return driveUser;
   } catch (err: any) {
     console.warn('[Firebase Google Popup] Sign-in notice:', err);
-    const code = String(err?.code || '');
-    const msg = String(err?.message || '').toLowerCase();
-    if (code === 'auth/popup-blocked') {
-      throw new Error('تم حظر النافذة المنبثقة من قِبل المتصفح. يرجى السماح بالنوافذ المنبثقة (Popups) وإعادة المحاولة.');
-    }
-    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-      throw new Error('تم إغلاق نافذة تسجيل الدخول قبل إتمام الربط. إذا أُغلقت تلقائياً جرّب فتح التطبيق في تبويب مستقل بالمتصفح.');
-    }
-    if (code === 'auth/unauthorized-domain' || msg.includes('unauthorized-domain')) {
-      throw new Error(`ORIGIN_MISMATCH: ${window.location.origin}`);
-    }
-    if (code === 'auth/operation-not-allowed') {
-      throw new Error('تسجيل الدخول عبر Google غير مفعّل في إعدادات Firebase Authentication (Sign-in method -> Google).');
-    }
-    if (code === 'auth/web-storage-unsupported' || code === 'auth/operation-not-supported-in-this-environment') {
-      throw new Error('المتصفح يمنع تخزين جلسة المصادقة داخل الإطار المدمج. يرجى فتح التطبيق في تبويب مستقل بالمتصفح والمحاولة مجدداً.');
-    }
-    if (code === 'auth/network-request-failed') {
-      throw new Error('تعذر الاتصال بخوادم المصادقة. تأكد من اتصال الإنترنت وعدم وجود حجب إضافي.');
-    }
-    if (code) {
-      throw new Error(`تعذر إتمام الربط (${code}): ${err?.message || 'خطأ غير متوقع'}`);
-    }
-    throw err;
+    throw mapFirebaseGoogleAuthError(err);
   } finally {
     isSigningIn = false;
   }

@@ -1,7 +1,5 @@
-const CACHE_NAME = 'eldeeb-pos-v2';
+const CACHE_NAME = 'eldeeb-pos-v3';
 const STATIC_ASSETS = [
-  '/',
-  '/index.html',
   '/manifest.json',
   '/favicon.png',
   '/icon-192.png',
@@ -29,17 +27,23 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  // Only handle GET requests
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
 
-  // Skip external Google / Firebase / API endpoints
+  // Never intercept external Google / Firebase / OAuth / API / auth handler endpoints
   if (
     url.origin !== location.origin ||
     url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/__/') ||
     url.hostname.includes('googleapis.com') ||
     url.hostname.includes('firebase')
   ) {
+    return;
+  }
+
+  // Only cache static icon/manifest assets; always fetch HTML, JS, CSS, and Vite modules fresh from network
+  const isStaticIconOrManifest = STATIC_ASSETS.includes(url.pathname);
+  if (!isStaticIconOrManifest) {
     return;
   }
 
