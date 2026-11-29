@@ -118,8 +118,9 @@ export default function GoogleDriveBackupView({
   const [isTestingConnection, setIsTestingConnection] = useState<boolean>(false);
   const [diagnosticStatus, setDiagnosticStatus] = useState<string | null>(null);
 
-  // Origin mismatch diagnostics and custom client ID
+  // Origin mismatch & popup-blocked diagnostics
   const [originMismatchError, setOriginMismatchError] = useState<string | null>(null);
+  const [popupBlockedHelp, setPopupBlockedHelp] = useState<boolean>(false);
   const [copiedOrigin, setCopiedOrigin] = useState<boolean>(false);
   const [showCustomClientConfig, setShowCustomClientConfig] = useState<boolean>(false);
   const [customClientIdInput, setCustomClientIdInput] = useState<string>(() => {
@@ -216,6 +217,7 @@ export default function GoogleDriveBackupView({
   const handleConnectGoogleDrive = async () => {
     setIsConnectingDrive(true);
     setOriginMismatchError(null);
+    setPopupBlockedHelp(false);
     setDiagnosticStatus('جاري فتح نافذة تسجيل الدخول بحساب Google لربط Google Drive...');
     try {
       const user = await authenticateGoogleDrive(true);
@@ -223,6 +225,7 @@ export default function GoogleDriveBackupView({
       setIsConnected(true);
       setNeedsAuth(false);
       setOriginMismatchError(null);
+      setPopupBlockedHelp(false);
       onShowSuccessAlert(`🎉 تم ربط حساب Google Drive بنجاح (${user.email})!`);
       setDiagnosticStatus(`✅ متصل بحساب: ${user.email}`);
       await fetchBackupsFromDrive(user);
@@ -236,6 +239,9 @@ export default function GoogleDriveBackupView({
         msg.includes('400')
       ) {
         setOriginMismatchError(typeof window !== 'undefined' ? window.location.origin : '');
+      }
+      if (msg.includes('حظر النافذة المنبثقة') || msg.includes('popup-blocked') || msg.includes('popup_failed_to_open')) {
+        setPopupBlockedHelp(true);
       }
       setDiagnosticStatus(`❌ خطأ: ${msg}`);
       onShowWarningAlert(msg.includes('ORIGIN_MISMATCH') ? 'تنبيه: يتطلب تفعيل نطاق الموقع في إعدادات Google Cloud / Firebase (انظر الإرشادات بالأسفل).' : msg);
@@ -714,12 +720,45 @@ export default function GoogleDriveBackupView({
           </div>
         )}
 
+        {popupBlockedHelp && (
+          <div className="mt-4 p-5 bg-gradient-to-r from-amber-950/40 via-yellow-950/20 to-amber-950/40 border border-amber-500/40 rounded-3xl shadow-xl animate-fade-in text-right" dir="rtl">
+            <div className="flex items-start justify-between gap-3 mb-3">
+              <div className="flex items-center gap-2.5 text-amber-400 font-extrabold text-sm">
+                <AlertTriangle className="w-5 h-5 shrink-0 text-amber-400" />
+                <span>طريقة السماح بالنوافذ المنبثقة (Pop-ups) في متصفح اللاب توب</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPopupBlockedHelp(false)}
+                className="text-gray-400 hover:text-white text-xs p-1 rounded-lg hover:bg-white/10"
+                title="إغلاق التنبيه"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <ol className="list-decimal list-inside space-y-2 text-xs text-gray-200 leading-relaxed">
+              <li>
+                انظر في شريط العنوان أعلى المتصفح (جهة اليمين أو اليسار) ستجد أيقونة نافذة صغيرة عليها علامة <strong>× حمراء</strong> (تم حظر نافذة منبثقة).
+              </li>
+              <li>
+                اضغط على الأيقونة واختر <strong>السماح دائماً بالنوافذ المنبثقة وعمليات إعادة التوجيه لهذا الموقع</strong> (Always allow pop-ups and redirects)، ثم اضغط <strong>تم (Done)</strong>.
+              </li>
+              <li>
+                أو اضغط على أيقونة القفل/الإعدادات بجانب رابط الموقع ⬅️ <strong>إعدادات الموقع (Site settings)</strong> ⬅️ غيّر خيار <strong>النوافذ المنبثقة (Pop-ups and redirects)</strong> إلى <strong>سماح (Allow)</strong>.
+              </li>
+              <li>
+                بعد ذلك اضغط مجدداً على زر <strong>Sign in with Google</strong> أعلاه.
+              </li>
+            </ol>
+          </div>
+        )}
+
         {originMismatchError && (
           <div className="mt-4 p-5 bg-gradient-to-r from-amber-950/40 via-yellow-950/20 to-amber-950/40 border border-amber-500/40 rounded-3xl shadow-xl animate-fade-in text-right" dir="rtl">
             <div className="flex items-start justify-between gap-3 mb-3">
               <div className="flex items-center gap-2.5 text-amber-400 font-extrabold text-sm">
                 <AlertTriangle className="w-5 h-5 shrink-0 text-amber-400" />
-                <span>تنبيه هام: يلزم تفعيل نطاق الموقع على Google Cloud (origin_mismatch)</span>
+                <span>تنبيه هام: النطاق الحالي غير مضاف في النطاقات المعتمدة أو الصفحة تحتاج تحديث</span>
               </div>
               <button
                 type="button"
@@ -732,7 +771,7 @@ export default function GoogleDriveBackupView({
             </div>
 
             <p className="text-gray-300 text-xs leading-relaxed mb-4">
-              لأنك تقوم بتشغيل التطبيق عبر Vercel على النطاق أدناه، تفرض خوادم Google سياسة أمان تتطلب إضافة هذا الرابط ضمن قائمة <strong className="text-amber-300">Authorized JavaScript origins</strong> في إعدادات Google Cloud Console لمعرّف العميل حتى يتم منح إذن الوصول بنجاح:
+              لإتمام الربط مع Google Drive من هذا النطاق بأمان، تأكد من تحديث الصفحة (Ctrl+F5) إذا كنت تستخدم رابط النظام الأساسي، أو أضف النطاق التالي في إعدادات النطاقات المعتمدة (Authorized domains) بلوحة Firebase:
             </p>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 mb-4 bg-luxury-bg/90 p-3 rounded-2xl border border-amber-500/30">
@@ -756,26 +795,26 @@ export default function GoogleDriveBackupView({
                 ) : (
                   <>
                     <FileText className="w-4 h-4" />
-                    <span>نسخ رابط الموقع لإضافته في Google Cloud</span>
+                    <span>نسخ رابط الموقع</span>
                   </>
                 )}
               </button>
             </div>
 
             <div className="bg-luxury-bg/60 p-4 rounded-2xl border border-gray-800 text-xs text-gray-300 space-y-2">
-              <p className="font-bold text-white text-xs mb-2">📌 خطوات الحل السريعة (تستغرق دقيقة واحدة):</p>
+              <p className="font-bold text-white text-xs mb-2">📌 خطوات الحل السريعة:</p>
               <ol className="list-decimal list-inside space-y-1.5 text-gray-300 text-[11px] leading-relaxed">
                 <li>
-                  توجه إلى صفحة <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noreferrer" className="text-gold-400 underline font-bold hover:text-gold-300">Google Cloud Console - Credentials</a>.
+                  افتح <a href="https://console.firebase.google.com" target="_blank" rel="noreferrer" className="text-gold-400 underline font-bold hover:text-gold-300">Firebase Console</a> واختر المشروع الخاص بالتطبيق.
                 </li>
                 <li>
-                  في قسم <strong>OAuth 2.0 Client IDs</strong>، اضغط على معرّف العميل (Web client) المستخدم.
+                  ادخل إلى <strong>Authentication</strong> ⬅️ <strong>Settings</strong> ⬅️ <strong>Authorized domains</strong>.
                 </li>
                 <li>
-                  تحت قسم <strong>Authorized JavaScript origins (الأصول المعتمدة لـ JavaScript)</strong>، اضغط <strong>+ ADD URI</strong> وألصق الرابط المنسوخ: <code className="bg-black/60 px-1.5 py-0.5 rounded text-amber-300" dir="ltr">{originMismatchError}</code>.
+                  اضغط <strong>Add domain</strong> وأضف اسم النطاق (بدون https://) مثل: <code className="bg-black/60 px-1.5 py-0.5 rounded text-amber-300" dir="ltr">{originMismatchError.replace(/^https?:\/\//, '')}</code>.
                 </li>
                 <li>
-                  اضغط زر <strong>Save (حفظ)</strong> أسفل الصفحة، ثم انتظر دقيقة واحدة واضغط مجدداً على زر <strong>ربط حساب Google Drive</strong> أعلاه.
+                  إذا كنت تعمل على Vercel، تأكد أيضاً من رفع آخر تحديث للتطبيق أو استخدام رابط المعاينة المحدّث مباشرة.
                 </li>
               </ol>
             </div>

@@ -108,23 +108,6 @@ export function initGoogleDriveAuth(
   });
 }
 
-// Ensure GIS script is loaded
-export function loadGisScript(): Promise<void> {
-  return new Promise((resolve) => {
-    if ((window as any).google?.accounts?.oauth2) {
-      resolve();
-      return;
-    }
-    const script = document.createElement('script');
-    script.src = 'https://accounts.google.com/gsi/client';
-    script.async = true;
-    script.defer = true;
-    script.onload = () => resolve();
-    script.onerror = () => resolve();
-    document.head.appendChild(script);
-  });
-}
-
 /**
  * Fetch Google user profile using access token
  */
@@ -228,110 +211,6 @@ function resolveEffectiveClientId(clientId?: string): string {
   return passedClientId || settingsClientId || DEFAULT_GOOGLE_CLIENT_ID;
 }
 
-async function signInWithGisTokenClient(resolvedClientId: string, forcePrompt: boolean = false): Promise<GoogleDriveUser> {
-  await loadGisScript();
-
-  return await new Promise<GoogleDriveUser>((resolve, reject) => {
-    let hasFinished = false;
-
-    const timeoutId = setTimeout(() => {
-      if (!hasFinished) {
-        hasFinished = true;
-        reject(new Error('انتهت مهلة انتظار تسجيل الدخول أو تم إغلاق النافذة المنبثقة.'));
-      }
-    }, 45000);
-
-    const google = (window as any).google;
-    if (!google?.accounts?.oauth2) {
-      clearTimeout(timeoutId);
-      reject(new Error('تعذر تحميل مكتبة مصادقة Google. تأكد من اتصال الإنترنت.'));
-      return;
-    }
-
-    try {
-      const clientConfig: any = {
-        client_id: resolvedClientId,
-        scope: DRIVE_SCOPES.join(' '),
-        callback: async (response: any) => {
-          if (hasFinished) return;
-          if (response && response.access_token && !response.error) {
-            hasFinished = true;
-            clearTimeout(timeoutId);
-            try {
-              const token = response.access_token;
-              const expiresIn = response.expires_in || 3600;
-              const profile = await fetchGoogleProfile(token);
-
-              const user: GoogleDriveUser = {
-                accessToken: token,
-                expiresAt: Date.now() + expiresIn * 1000,
-                email: profile?.email || 'user@google.com',
-                name: profile?.name || 'مستخدم Google',
-                picture: profile?.picture
-              };
-              setCachedGoogleDriveUser(user);
-              resolve(user);
-            } catch {
-              const fallbackUser: GoogleDriveUser = {
-                accessToken: response.access_token,
-                expiresAt: Date.now() + 3600 * 1000,
-                email: 'user@google.com',
-                name: 'مستخدم Google'
-              };
-              setCachedGoogleDriveUser(fallbackUser);
-              resolve(fallbackUser);
-            }
-          } else {
-            hasFinished = true;
-            clearTimeout(timeoutId);
-            const errDetails = response?.error || 'فشل الحصول على تصريح Google Drive';
-            const errStr = String(errDetails).toLowerCase();
-            if (errStr.includes('origin_mismatch') || errStr.includes('idpiframe_initialization_failed')) {
-              reject(new Error(`ORIGIN_MISMATCH: ${window.location.origin}`));
-            } else if (errStr.includes('access_denied') || errStr.includes('user_cancel')) {
-              reject(new Error('تم إلغاء منح الإذن للوصول إلى Google Drive.'));
-            } else {
-              reject(new Error(`خطأ من Google: ${errDetails}`));
-            }
-          }
-        },
-        error_callback: (err: any) => {
-          if (hasFinished) return;
-          hasFinished = true;
-          clearTimeout(timeoutId);
-          console.warn('GIS token client error_callback:', err);
-          const errType = String(err?.type || '');
-          const errMsg = String(err?.message || err?.error || JSON.stringify(err)).toLowerCase();
-
-          if (errType === 'popup_failed_to_open') {
-            reject(new Error('تم حظر النافذة المنبثقة من قِبل المتصفح. يرجى السماح بالنوافذ المنبثقة (Popups) وإعادة المحاولة.'));
-          } else if (errType === 'popup_closed') {
-            reject(new Error('تم إغلاق نافذة تسجيل الدخول من قِبل المستخدم.'));
-          } else if (errMsg.includes('origin_mismatch') || errMsg.includes('idpiframe_initialization_failed')) {
-            reject(new Error(`ORIGIN_MISMATCH: ${window.location.origin}`));
-          } else {
-            reject(new Error(err?.message || 'تعذر إتمام المصادقة مع Google Drive.'));
-          }
-        }
-      };
-
-      const client = google.accounts.oauth2.initTokenClient(clientConfig);
-      client.requestAccessToken({ prompt: forcePrompt ? 'select_account' : '' });
-    } catch (e: any) {
-      if (!hasFinished) {
-        hasFinished = true;
-        clearTimeout(timeoutId);
-        const eMsg = String(e?.message || e).toLowerCase();
-        if (eMsg.includes('origin_mismatch')) {
-          reject(new Error(`ORIGIN_MISMATCH: ${window.location.origin}`));
-        } else {
-          reject(e);
-        }
-      }
-    }
-  });
-}
-
 /**
  * Trigger OAuth Sign-In flow:
  * - On Capacitor Android: Native GoogleSignIn
@@ -393,33 +272,9 @@ export async function requestGoogleDriveAuth(clientId?: string, forcePrompt: boo
 
   // ==========================================
   // 2. Web & Laptop Primary Flow: Firebase Auth Google Popup
+  // (Must NOT open a second popup after an await, as browsers block async popups)
   // ==========================================
-  try {
-    const firebaseUser = await signInWithFirebaseGooglePopup();
-    if (firebaseUser && firebaseUser.accessToken) {
-      return firebaseUser;
-    }
-  } catch (popupErr: any) {
-    const errMsg = String(popupErr?.message || '');
-    // If user explicitly closed/cancelled or browser blocked popup, surface directly without opening a second broken popup
-    if (
-      errMsg.includes('تم إغلاق نافذة') ||
-      errMsg.includes('تم حظر النافذة')
-    ) {
-      throw popupErr;
-    }
-    console.warn('[GoogleDrive] Firebase popup fallback to GIS token client:', errMsg);
-  }
-
-  // ==========================================
-  // 3. GIS Token Client Fallback (for custom origins when configured)
-  // ==========================================
-  isSigningIn = true;
-  try {
-    return await signInWithGisTokenClient(resolvedClientId, forcePrompt);
-  } finally {
-    isSigningIn = false;
-  }
+  return await signInWithFirebaseGooglePopup();
 }
 
 /**
