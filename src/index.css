@@ -388,11 +388,11 @@
 
 /* Light Mode (الوضع النهاري) */
 .theme-light {
-  --luxury-bg: #f8fafc;
+  --luxury-bg: #f1f5f9;
   --luxury-card: #ffffff;
-  --luxury-panel: #f1f5f9;
-  --luxury-border: rgba(212, 175, 55, 0.3);
-  background-color: #f8fafc !important;
+  --luxury-panel: #e2e8f0;
+  --luxury-border: rgba(212, 175, 55, 0.4);
+  background-color: #f1f5f9 !important;
   color: #0f172a !important;
 }
 .theme-light body,
@@ -401,32 +401,56 @@
   background-color: var(--luxury-bg) !important;
   color: #0f172a !important;
 }
-.theme-light .text-white {
+.theme-light .text-white,
+.theme-light span.text-white,
+.theme-light p.text-white,
+.theme-light h1.text-white,
+.theme-light h2.text-white,
+.theme-light h3.text-white,
+.theme-light h4.text-white {
   color: #0f172a !important;
 }
+.theme-light .text-gray-200,
 .theme-light .text-gray-300,
 .theme-light .text-gray-400,
 .theme-light .text-gray-500 {
-  color: #475569 !important;
+  color: #334155 !important;
 }
-.theme-light .bg-luxury-card {
+.theme-light .bg-luxury-card,
+.theme-light .bg-luxury-panel {
   background-color: #ffffff !important;
-  border-color: #e2e8f0 !important;
+  border-color: #cbd5e1 !important;
   color: #0f172a !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05) !important;
 }
 .theme-light .bg-luxury-bg {
-  background-color: #f8fafc !important;
+  background-color: #f1f5f9 !important;
 }
+.theme-light .bg-black,
+.theme-light .bg-zinc-950,
+.theme-light .from-zinc-950,
+.theme-light .to-black,
 .theme-light .bg-black\/40,
 .theme-light .bg-black\/60,
 .theme-light .bg-black\/80 {
-  background-color: rgba(255, 255, 255, 0.9) !important;
+  background-color: #ffffff !important;
+  background-image: none !important;
   color: #0f172a !important;
+  border-color: #cbd5e1 !important;
 }
 .theme-light .border-gray-800,
 .theme-light .border-gray-900,
 .theme-light .border-luxury-border {
-  border-color: #e2e8f0 !important;
+  border-color: #cbd5e1 !important;
+}
+.theme-light .rounded-full.bg-gradient-to-b {
+  background: #ffffff !important;
+  background-image: none !important;
+  border-color: #d4af37 !important;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08) !important;
+}
+.theme-light .rounded-full.bg-gradient-to-b span {
+  color: #0f172a !important;
 }
 
 
