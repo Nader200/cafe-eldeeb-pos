@@ -386,5 +386,48 @@
   border-color: rgba(14, 165, 233, 0.2) !important;
 }
 
+/* Light Mode (الوضع النهاري) */
+.theme-light {
+  --luxury-bg: #f8fafc;
+  --luxury-card: #ffffff;
+  --luxury-panel: #f1f5f9;
+  --luxury-border: rgba(212, 175, 55, 0.3);
+  background-color: #f8fafc !important;
+  color: #0f172a !important;
+}
+.theme-light body,
+.theme-light main,
+.theme-light aside {
+  background-color: var(--luxury-bg) !important;
+  color: #0f172a !important;
+}
+.theme-light .text-white {
+  color: #0f172a !important;
+}
+.theme-light .text-gray-300,
+.theme-light .text-gray-400,
+.theme-light .text-gray-500 {
+  color: #475569 !important;
+}
+.theme-light .bg-luxury-card {
+  background-color: #ffffff !important;
+  border-color: #e2e8f0 !important;
+  color: #0f172a !important;
+}
+.theme-light .bg-luxury-bg {
+  background-color: #f8fafc !important;
+}
+.theme-light .bg-black\/40,
+.theme-light .bg-black\/60,
+.theme-light .bg-black\/80 {
+  background-color: rgba(255, 255, 255, 0.9) !important;
+  color: #0f172a !important;
+}
+.theme-light .border-gray-800,
+.theme-light .border-gray-900,
+.theme-light .border-luxury-border {
+  border-color: #e2e8f0 !important;
+}
+
 
 

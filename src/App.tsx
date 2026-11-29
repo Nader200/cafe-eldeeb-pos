@@ -459,6 +459,14 @@ function AppContent() {
     applyThemeToDOM(settings.seasonal_theme);
   }, [settings.seasonal_theme]);
 
+  const handleToggleColorMode = () => {
+    const newMode = settings.color_mode === 'light' ? 'dark' : 'light';
+    const updated = { ...settings, color_mode: newMode, updated_at: new Date().toISOString() };
+    dbService.saveSettings(updated);
+    setSettings(updated);
+    showSuccessAlert(newMode === 'light' ? 'تم تفعيل الوضع النهارى (Light Mode) ☀️' : 'تم تفعيل الوضع الليلي (Dark Mode) 🌙');
+  };
+
   // Sync state helpers
   const handleRefreshSettingsAndDrawer = () => {
     const freshSettings = dbService.getSettings();
@@ -695,7 +703,7 @@ function AppContent() {
   const activeThemeDef = THEMES[normalizeThemeKey(settings.seasonal_theme)];
 
   return (
-    <div className={`${activeTab === 'pos' ? 'h-[100dvh] overflow-hidden' : 'min-h-screen'} bg-luxury-bg text-white flex flex-col md:flex-row relative theme-${normalizeThemeKey(settings.seasonal_theme)}`} dir="rtl">
+    <div className={`${activeTab === 'pos' ? 'h-[100dvh] overflow-hidden' : 'min-h-screen'} bg-luxury-bg text-white flex flex-col md:flex-row relative theme-${normalizeThemeKey(settings.seasonal_theme)} ${settings.color_mode === 'light' ? 'theme-light' : 'theme-dark'}`} dir="rtl">
       {/* Dynamic Interactive Animated Background */}
       <ThemeAnimatedBackground
         theme={settings.seasonal_theme}
@@ -815,7 +823,26 @@ function AppContent() {
         </nav>
 
         {/* Sidebar Footer metadata */}
-        <div className="space-y-4 shrink-0 border-t border-luxury-border/30 pt-4">
+        <div className="space-y-3 shrink-0 border-t border-luxury-border/30 pt-4">
+          {/* Light / Dark Mode Quick Toggle */}
+          <button
+            type="button"
+            onClick={handleToggleColorMode}
+            className="w-full py-2.5 bg-luxury-bg border border-gray-800 hover:border-gold-500/40 text-gray-300 hover:text-gold-400 rounded-xl text-[11px] font-bold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
+          >
+            {settings.color_mode === 'light' ? (
+              <>
+                <span className="text-base">🌙</span>
+                <span>الوضع الليلي (Dark Mode)</span>
+              </>
+            ) : (
+              <>
+                <span className="text-base">☀️</span>
+                <span>الوضع النهارى (Light Mode)</span>
+              </>
+            )}
+          </button>
+
           {/* Security Gate Quick Toggle */}
           <button
             id="lock-system-fast"

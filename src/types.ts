@@ -328,6 +328,7 @@ export interface AppSettings {
   employee_consumption_policy?: 'FREE' | 'DEDUCT';
   seasonal_theme?: 'LUXURY_COFFEE' | 'RAMADAN' | 'EID' | 'EID_AL_FITR' | 'EID_AL_ADHA' | 'WINTER' | 'SUMMER' | 'VALENTINE' | 'NEW_YEAR' | 'NONE';
   enable_theme_animations?: boolean;
+  color_mode?: 'dark' | 'light';
   custom_expense_categories?: string[];
   default_tax_percentage?: number;
   // --- Version & Update Settings ---

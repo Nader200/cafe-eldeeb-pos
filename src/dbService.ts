@@ -653,6 +653,7 @@ const defaultSettings: AppSettings = {
   force_update_enabled: false,
   safe_auto_transfer_enabled: true,
   safe_auto_transfer_source: 'BOTH',
+  color_mode: 'dark',
 };
 
 // Clear and Reset Database Engine

@@ -1223,6 +1223,56 @@ export default function SettingsView({ onShowSuccessAlert, onShowWarningAlert, o
                 </label>
               </div>
 
+              {/* Color Mode Switcher (Dark / Light) */}
+              <div className="mb-5 p-4 bg-luxury-bg border border-gray-800 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-4">
+                <div>
+                  <h4 className="text-xs font-extrabold text-white mb-1">الوضع الليلي والوضع النهاري (Dark & Light Mode)</h4>
+                  <p className="text-[11px] text-gray-400">اختر مظهر الإضاءة المفضل للعمل ليلاً أو نهاراً براحة تامة.</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const currentS = dbService.getSettings();
+                      const updatedS = { ...currentS, color_mode: 'dark' as ('dark' | 'light'), updated_at: new Date().toISOString() };
+                      dbService.saveSettings(updatedS);
+                      setConfig(updatedS);
+                      if (onSettingsChanged) onSettingsChanged();
+                      onShowSuccessAlert('تم تفعيل الوضع الليلي (Dark Mode) بنجاح 🌙');
+                      window.location.reload();
+                    }}
+                    className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                      config?.color_mode !== 'light'
+                        ? 'bg-gold-600 text-black shadow-lg font-black'
+                        : 'bg-black/40 text-gray-400 hover:text-white border border-gray-800'
+                    }`}
+                  >
+                    <span>🌙</span>
+                    <span>الوضع الليلي</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const currentS = dbService.getSettings();
+                      const updatedS = { ...currentS, color_mode: 'light' as ('dark' | 'light'), updated_at: new Date().toISOString() };
+                      dbService.saveSettings(updatedS);
+                      setConfig(updatedS);
+                      if (onSettingsChanged) onSettingsChanged();
+                      onShowSuccessAlert('تم تفعيل الوضع النهارى (Light Mode) بنجاح ☀️');
+                      window.location.reload();
+                    }}
+                    className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                      config?.color_mode === 'light'
+                        ? 'bg-gold-600 text-black shadow-lg font-black'
+                        : 'bg-black/40 text-gray-400 hover:text-white border border-gray-800'
+                    }`}
+                  >
+                    <span>☀️</span>
+                    <span>الوضع النهارى</span>
+                  </button>
+                </div>
+              </div>
+
               {/* Theme Selection Cards Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {Object.entries(THEMES).map(([themeKey, themeDef]) => {
