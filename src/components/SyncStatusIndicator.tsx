@@ -6,6 +6,7 @@
 import React, { useState, useEffect } from 'react';
 import { Cloud, CloudOff, RefreshCw, CheckCircle2, AlertCircle, Laptop, ShieldCheck, Database, Info, X } from 'lucide-react';
 import { firebaseSyncService, SyncState } from '../lib/firebaseSyncService';
+import { ACTIVE_FIREBASE_PROJECT_ID } from '../lib/googleDriveService';
 
 interface SyncStatusIndicatorProps {
   className?: string;
@@ -141,6 +142,13 @@ export default function SyncStatusIndicator({ className = '' }: SyncStatusIndica
                 <span className="text-xs text-gray-400 font-bold">معرّف الكافيه السحابي:</span>
                 <span className="text-[11px] text-emerald-400 font-mono bg-emerald-950/30 px-2 py-0.5 rounded border border-emerald-900/40">
                   {syncState.cafeId}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between border-t border-gray-800/60 pt-2.5">
+                <span className="text-xs text-gray-400 font-bold">مشروع السحابة (Firebase):</span>
+                <span className="text-[11px] text-gold-400 font-mono font-bold" dir="ltr">
+                  {ACTIVE_FIREBASE_PROJECT_ID}
                 </span>
               </div>
 

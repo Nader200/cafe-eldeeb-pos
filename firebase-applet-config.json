@@ -1,11 +1,12 @@
 {
-  "projectId": "gen-lang-client-0294038432",
-  "appId": "1:834307898677:web:0f1e42504326b0a403607c",
-  "apiKey": "AIzaSyAhkBuGbcAx5s4rrmKxPCK27PyCbNiX2ec",
-  "authDomain": "gen-lang-client-0294038432.firebaseapp.com",
-  "storageBucket": "gen-lang-client-0294038432.firebasestorage.app",
-  "messagingSenderId": "834307898677",
+  "projectId": "cafe-eldeeb-pos",
+  "appId": "1:864337937711:web:2cf58cf1da33dd9c2a4dda",
+  "apiKey": "AIzaSyA-rOKaAUEmfuNsObbduYLQcDLY2s8WAes",
+  "authDomain": "cafe-eldeeb-pos.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-cafeeldeebposent-9996a70d-2b7e-420e-acb5-c5ed6dbda8ab",
+  "storageBucket": "cafe-eldeeb-pos.firebasestorage.app",
+  "messagingSenderId": "864337937711",
   "measurementId": "",
-  "oAuthClientId": "834307898677-6sh4d2s80ucmvk7u8k4c2f647ij418v2.apps.googleusercontent.com",
+  "oAuthClientId": "864337937711-f5r4n9td21hf187o22f8du4vbfcq79al.apps.googleusercontent.com",
   "recaptchaSiteKey": ""
 }

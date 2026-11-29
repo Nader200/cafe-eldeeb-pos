@@ -50,8 +50,6 @@ import {
   authenticateGoogleDrive
 } from '../lib/cloudBackupUnifiedService';
 
-const LEGACY_STALE_CLIENT_PREFIX = '864337937711-';
-
 function GoogleSignInButton({
   onClick,
   disabled,
@@ -127,7 +125,7 @@ export default function GoogleDriveBackupView({
   const [showCustomClientConfig, setShowCustomClientConfig] = useState<boolean>(false);
   const [customClientIdInput, setCustomClientIdInput] = useState<string>(() => {
     const raw = settings.google_drive_client_id;
-    return raw && !raw.startsWith(LEGACY_STALE_CLIENT_PREFIX) ? raw : DEFAULT_GOOGLE_CLIENT_ID;
+    return raw && raw.includes('.apps.googleusercontent.com') ? raw : DEFAULT_GOOGLE_CLIENT_ID;
   });
 
   // Restore & Explicit Confirmation Modals
@@ -151,7 +149,7 @@ export default function GoogleDriveBackupView({
     const s = dbService.getSettings();
     setSettings(s);
     const cleanClientId =
-      s.google_drive_client_id && !s.google_drive_client_id.startsWith(LEGACY_STALE_CLIENT_PREFIX)
+      s.google_drive_client_id && s.google_drive_client_id.includes('.apps.googleusercontent.com')
         ? s.google_drive_client_id
         : DEFAULT_GOOGLE_CLIENT_ID;
     setCustomClientIdInput(cleanClientId);
@@ -877,7 +875,7 @@ export default function GoogleDriveBackupView({
               <code className="bg-black/70 px-1.5 py-0.5 rounded text-gold-400 font-bold" dir="ltr">
                 {ACTIVE_FIREBASE_PROJECT_ID}
               </code>
-              . (إضافته في مشروع آخر مثل <code className="bg-black/70 px-1 rounded text-gray-200" dir="ltr">cafe-eldeeb-pos</code> لن يفعّل هذا الإصدار).
+              . يرجى إضافته داخل إعدادات هذا المشروع:
             </p>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 mb-4 bg-luxury-bg/90 p-3 rounded-2xl border border-amber-500/30">

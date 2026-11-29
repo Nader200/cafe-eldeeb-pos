@@ -38,12 +38,13 @@ import firebaseAppletConfig from '../../firebase-applet-config.json';
 
 // Firebase Web App configuration from project setup
 export const firebaseConfig = {
-  projectId: firebaseAppletConfig.projectId || "gen-lang-client-0294038432",
-  appId: firebaseAppletConfig.appId || "1:834307898677:web:0f1e42504326b0a403607c",
-  apiKey: firebaseAppletConfig.apiKey || "AIzaSyAhkBuGbcAx5s4rrmKxPCK27PyCbNiX2ec",
-  authDomain: firebaseAppletConfig.authDomain || "gen-lang-client-0294038432.firebaseapp.com",
-  storageBucket: firebaseAppletConfig.storageBucket || "gen-lang-client-0294038432.firebasestorage.app",
-  messagingSenderId: firebaseAppletConfig.messagingSenderId || "834307898677",
+  projectId: firebaseAppletConfig.projectId || "cafe-eldeeb-pos",
+  appId: firebaseAppletConfig.appId || "1:864337937711:web:2cf58cf1da33dd9c2a4dda",
+  apiKey: firebaseAppletConfig.apiKey || "AIzaSyA-rOKaAUEmfuNsObbduYLQcDLY2s8WAes",
+  authDomain: firebaseAppletConfig.authDomain || "cafe-eldeeb-pos.firebaseapp.com",
+  firestoreDatabaseId: (firebaseAppletConfig as any).firestoreDatabaseId || "",
+  storageBucket: firebaseAppletConfig.storageBucket || "cafe-eldeeb-pos.firebasestorage.app",
+  messagingSenderId: firebaseAppletConfig.messagingSenderId || "864337937711",
   measurementId: firebaseAppletConfig.measurementId || ""
 };
 
@@ -54,7 +55,7 @@ console.log("===== FIREBASE PROJECT CONFIG =====");
 console.log("Project ID المستخدم:", firebaseConfig.projectId);
 console.log("Firebase App Name:", app.name);
 
-const databaseId = (firebaseConfig as any).firestoreDatabaseId;
+const databaseId = (firebaseAppletConfig as any).firestoreDatabaseId || firebaseConfig.firestoreDatabaseId;
 
 // Clean up old firestore_ keys from localStorage if present to prevent QuotaExceededError
 if (typeof window !== 'undefined' && window.localStorage) {
@@ -217,4 +218,8 @@ export async function testFirestoreConnection(): Promise<boolean> {
     }
     return false;
   }
+}
+
+if (typeof window !== 'undefined') {
+  testFirestoreConnection().catch(() => {});
 }

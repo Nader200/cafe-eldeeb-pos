@@ -38,13 +38,12 @@ export interface GoogleDriveBackupFile {
 }
 
 const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
-const LEGACY_STALE_CLIENT_PREFIX = '864337937711-';
 
 export const ACTIVE_FIREBASE_PROJECT_ID =
-  (firebaseConfig as { projectId?: string }).projectId || 'gen-lang-client-0294038432';
+  (firebaseConfig as { projectId?: string }).projectId || 'cafe-eldeeb-pos';
 
 export const ACTIVE_FIREBASE_AUTH_DOMAIN =
-  (firebaseConfig as { authDomain?: string }).authDomain || 'gen-lang-client-0294038432.firebaseapp.com';
+  (firebaseConfig as { authDomain?: string }).authDomain || 'cafe-eldeeb-pos.firebaseapp.com';
 
 export const DRIVE_SCOPES = [
   DRIVE_FILE_SCOPE,
@@ -54,7 +53,7 @@ export const DRIVE_SCOPES = [
 
 export const DEFAULT_GOOGLE_CLIENT_ID =
   (firebaseConfig as { oAuthClientId?: string }).oAuthClientId ||
-  '834307898677-6sh4d2s80ucmvk7u8k4c2f647ij418v2.apps.googleusercontent.com';
+  '864337937711-f5r4n9td21hf187o22f8du4vbfcq79al.apps.googleusercontent.com';
 
 // In-memory Drive session cache (never persisted to localStorage or sessionStorage)
 let cachedDriveUser: GoogleDriveUser | null = null;
@@ -292,7 +291,7 @@ function resolveEffectiveClientId(clientId?: string): string {
   })();
 
   const isValidCustom = (id?: string | null) =>
-    Boolean(id && id.includes('.apps.googleusercontent.com') && !id.trim().startsWith(LEGACY_STALE_CLIENT_PREFIX));
+    Boolean(id && id.includes('.apps.googleusercontent.com'));
 
   const passedClientId = isValidCustom(clientId) ? clientId!.trim() : null;
   const settingsClientId = isValidCustom(storedSettings?.google_drive_client_id)
