@@ -111,7 +111,7 @@ export default function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
           {/* Username Field */}
           <div>
             <label className="text-xs text-gray-300 font-bold block mb-2 flex items-center justify-between">
-              <span>اسم المستخدم (Username)</span>
+              <span>اسم المستخدم أو البريد الإلكتروني</span>
               <span className="text-[10px] text-gold-500/70 font-mono">مطلوب *</span>
             </label>
             <div className="relative">
@@ -123,7 +123,7 @@ export default function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
                 required
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="أدخل اسم المستخدم (مثال: admin)"
+                placeholder="nader.eldeeb.2015@gmail.com أو admin"
                 className="w-full bg-[#121212] border border-gray-800 focus:border-gold-500 text-white placeholder-gray-600 rounded-xl py-3 pr-11 pl-4 text-xs font-bold focus:outline-none focus:ring-1 focus:ring-gold-500/50 transition-all text-right"
               />
             </div>

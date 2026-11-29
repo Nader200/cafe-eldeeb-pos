@@ -687,6 +687,7 @@ export interface AuthUser {
   role: UserRole;
   passwordHash: string; // Stored plaintext or hashed password for authentication
   phone?: string;
+  email?: string;
   is_active: boolean;
   created_at: string;
   last_login_at?: string;

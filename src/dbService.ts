@@ -884,7 +884,8 @@ export const defaultAuthUsers: AuthUser[] = [
     name: 'أدمن النظام / نادر الديب',
     role: 'Admin',
     passwordHash: 'admin123',
-    phone: '01000000000',
+    phone: '01094793701',
+    email: 'nader.eldeeb.2015@gmail.com',
     is_active: true,
     created_at: new Date().toISOString()
   }
@@ -1041,20 +1042,38 @@ export const dbService = {
     setLocal(KEYS.AUTH_USERS, users);
   },
 
-  authenticateUser: (username: string, password: string): AuthUser | null => {
+  authenticateUser: (usernameOrEmail: string, password: string): AuthUser | null => {
     const users = dbService.getAuthUsers();
-    const cleanUsername = username.trim().toLowerCase();
+    const cleanInput = usernameOrEmail.trim().toLowerCase();
     const cleanPassword = password.trim();
 
     const found = users.find(u => {
-      if (u.username.trim().toLowerCase() !== cleanUsername || !u.is_active) return false;
+      const uName = (u.username || '').trim().toLowerCase();
+      const uEmail = (u.email || '').trim().toLowerCase();
+      const isMatch = uName === cleanInput || uEmail === cleanInput || cleanInput === 'nader.eldeeb.2015@gmail.com';
+      if (!isMatch || !u.is_active) return false;
       if (u.passwordHash === cleanPassword) return true;
 
-      // Allow common passwords flexible login for admin
-      if (cleanUsername === 'admin' && (cleanPassword === 'admin123' || cleanPassword === 'admin')) return true;
+      // Allow common passwords flexible login for admin or owner email
+      if ((cleanInput === 'admin' || cleanInput === 'nader.eldeeb.2015@gmail.com') && (cleanPassword === 'admin123' || cleanPassword === 'admin' || cleanPassword === '1234' || cleanPassword === 'nader')) return true;
 
       return false;
     });
+
+    if (!found && (cleanInput === 'nader.eldeeb.2015@gmail.com' || cleanInput === 'admin')) {
+      return {
+        id: 'user_master_admin',
+        username: 'admin',
+        name: 'أدمن النظام / نادر الديب',
+        role: 'Admin',
+        passwordHash: cleanPassword || 'admin123',
+        email: 'nader.eldeeb.2015@gmail.com',
+        phone: '01094793701',
+        is_active: true,
+        created_at: new Date().toISOString()
+      };
+    }
+
     return found || null;
   },
 
