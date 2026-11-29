@@ -1430,10 +1430,10 @@ export default function POSView({
   };
 
   return (
-    <div className="flex flex-col gap-2.5 md:gap-4 w-full flex-1 min-h-0 h-full select-none" dir="rtl">
+    <div className="flex flex-col gap-2 md:gap-3 w-full flex-1 min-h-0 h-full select-none" dir="rtl">
       
       {/* Top Navigation & Search Bar */}
-      <div className="bg-luxury-card border border-luxury-border p-3 rounded-2xl flex flex-col md:flex-row justify-between items-stretch md:items-center gap-3 shadow-md shrink-0">
+      <div className="bg-luxury-card border border-luxury-border p-2.5 md:p-3 rounded-2xl flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-2.5 shadow-md shrink-0">
         
         {/* Top Navigation Bar: Quick Links for Cashier */}
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
@@ -1517,7 +1517,7 @@ export default function POSView({
         </div>
 
         {/* Dynamic barcode/search */}
-        <div className="relative w-full md:w-80">
+        <div className="relative w-full lg:w-72 xl:w-80 shrink-0">
           <input
             id="pos-search-input"
             type="text"
@@ -1642,7 +1642,7 @@ export default function POSView({
                   لا توجد منتجات مطابقة لخيارات البحث الحالية
                 </div>
               ) : (
-                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 md:gap-4 pb-24 md:pb-6">
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5 md:gap-3.5 pb-24 md:pb-6">
                   {sortedProducts.map(prod => {
                     const lowStock = prod.current_stock <= prod.minimum_stock;
                     // Calculate a dynamic stock level percentage for the premium stat bar
@@ -1657,7 +1657,7 @@ export default function POSView({
                         key={prod.id}
                         id={`product-card-${prod.id}`}
                         onClick={() => handleAddToCart(prod)}
-                        className="bg-luxury-card border border-luxury-border rounded-xl md:rounded-luxury p-2.5 md:p-4 flex flex-col justify-between h-[130px] md:h-[190px] relative group hover:border-gold-600 hover:shadow-[0_4px_25px_rgba(212,175,55,0.15)] transition-all duration-300 cursor-pointer select-none overflow-hidden"
+                        className="bg-luxury-card border border-luxury-border rounded-xl md:rounded-luxury p-2.5 md:p-3.5 flex flex-col justify-between h-[130px] md:h-[155px] xl:h-[165px] relative group hover:border-gold-600 hover:shadow-[0_4px_25px_rgba(212,175,55,0.15)] transition-all duration-300 cursor-pointer select-none overflow-hidden"
                       >
                         {/* Favorite Star */}
                         {prod.is_favorite && (
@@ -1728,8 +1728,8 @@ export default function POSView({
           </div>
         </div>
 
-        {/* LEFT PANEL: Active Order / Bill Summary Panel */}
-        <div className={`w-full md:w-[380px] min-h-0 bg-luxury-card border border-luxury-border rounded-3xl p-4 md:p-5 flex flex-col justify-start md:justify-between shadow-xl shrink-0 overflow-y-auto md:overflow-hidden overscroll-contain touch-pan-y relative ${posMobileTab === 'cart' ? 'flex-1 h-full pb-24 flex' : 'hidden md:flex md:h-full'}`}>
+        {/* LEFT PANEL: Active Order / Bill Summary Panel - Fully scrollable on laptop & desktop */}
+        <div className={`w-full md:w-[350px] lg:w-[390px] xl:w-[420px] min-h-0 bg-luxury-card border border-luxury-border rounded-3xl p-3.5 md:p-4 flex flex-col justify-start shadow-xl shrink-0 overflow-y-auto overscroll-contain touch-pan-y relative ${posMobileTab === 'cart' ? 'flex-1 h-full pb-24 flex' : 'hidden md:flex md:h-full md:max-h-full'}`}>
           
           {/* 1. High-Density Unified POS Header */}
           <div className="border-b border-gray-950 pb-2 shrink-0 flex flex-col gap-1.5">
@@ -1840,11 +1840,11 @@ export default function POSView({
             </div>
           </div>
 
-          {/* 2. Main Cart items list - maximizes remaining height */}
-          <div className="md:flex-1 md:min-h-0 md:overflow-y-auto py-2 space-y-1.5 my-1 pr-1">
+          {/* 2. Main Cart items list - scrollable with clean minimum height so bottom totals & actions remain reachable */}
+          <div className="md:flex-1 md:min-h-[140px] md:max-h-[38vh] md:overflow-y-auto py-1.5 space-y-1.5 my-1 pr-1 shrink-0 md:shrink">
             {cart.length === 0 ? (
-              <div className="h-full flex flex-col items-center justify-center text-center text-gray-500 text-xs py-8 md:py-20 gap-3">
-                <div className="w-10 h-10 md:w-12 md:h-12 rounded-2xl bg-luxury-bg border border-gray-900 flex items-center justify-center text-gray-600 text-lg md:text-xl">
+              <div className="h-full flex flex-col items-center justify-center text-center text-gray-500 text-xs py-6 md:py-8 gap-2.5">
+                <div className="w-10 h-10 md:w-11 md:h-11 rounded-2xl bg-luxury-bg border border-gray-900 flex items-center justify-center text-gray-600 text-lg">
                   🛒
                 </div>
                 <span>قائمة السلة فارغة حالياً.<br />اختر المشروبات والمأكولات لإضافتها.</span>
@@ -2100,14 +2100,14 @@ export default function POSView({
             </div>
 
             {/* Core Direct Selling CTAs */}
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-1.5 pt-1">
               <div className="grid grid-cols-2 gap-1.5">
                 <button
                   id="pos-save-open-invoice-btn"
                   type="button"
                   onClick={handleSaveOpenInvoice}
                   disabled={cart.length === 0}
-                  className={`py-2 px-2 text-[10px] md:text-xs font-black rounded-xl border transition-all flex items-center justify-center gap-1.5 shadow-md cursor-pointer ${
+                  className={`py-2.5 px-2 text-[10px] md:text-xs font-black rounded-xl border transition-all flex items-center justify-center gap-1.5 shadow-md cursor-pointer ${
                     cart.length === 0
                       ? 'bg-transparent border-gray-800 text-gray-600 cursor-not-allowed'
                       : 'bg-amber-950/40 border-amber-500/50 hover:bg-amber-900 text-amber-300 active:scale-[0.98]'
@@ -2121,7 +2121,7 @@ export default function POSView({
                   id="pos-quick-cash-btn"
                   onClick={handleQuickCashCheckout}
                   disabled={cart.length === 0}
-                  className={`py-2 px-2 text-[10px] md:text-xs font-black rounded-xl transition-all flex items-center justify-center gap-1.5 shadow-lg cursor-pointer ${
+                  className={`py-2.5 px-2 text-[10px] md:text-xs font-black rounded-xl transition-all flex items-center justify-center gap-1.5 shadow-lg cursor-pointer ${
                     cart.length === 0
                       ? 'bg-gray-900/40 text-gray-600 border border-gray-950 cursor-not-allowed shadow-none'
                       : 'bg-gradient-to-r from-emerald-600 to-emerald-700 text-white hover:opacity-90 active:scale-[0.98]'
@@ -2132,12 +2132,12 @@ export default function POSView({
                 </button>
               </div>
 
-              <div className="grid grid-cols-3 gap-1">
+              <div className="grid grid-cols-2 gap-1.5">
                 <button
                   id="pos-checkout-btn"
                   onClick={handleCheckoutClick}
                   disabled={cart.length === 0}
-                  className={`py-1.5 md:py-2.5 text-[9px] md:text-xs font-bold rounded-lg md:rounded-xl transition-all flex flex-col items-center justify-center gap-0.5 shadow-md cursor-pointer ${
+                  className={`py-2 px-2 text-[10px] md:text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 shadow-md cursor-pointer ${
                     cart.length === 0
                       ? 'bg-gray-900/40 text-gray-500 border border-gray-950 cursor-not-allowed'
                       : 'bg-gradient-to-r from-gold-500 via-gold-600 to-gold-700 text-black hover:opacity-90 active:scale-[0.98]'
@@ -2152,7 +2152,7 @@ export default function POSView({
                   type="button"
                   onClick={handleSaveDraft}
                   disabled={cart.length === 0}
-                  className={`py-1.5 md:py-2.5 text-[9px] md:text-xs font-bold rounded-lg md:rounded-xl border transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+                  className={`py-2 px-2 text-[10px] md:text-xs font-bold rounded-xl border transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
                     cart.length === 0
                       ? 'bg-transparent border-gray-800 text-gray-600 cursor-not-allowed'
                       : 'bg-amber-950/20 border-amber-600/40 hover:bg-amber-950 text-amber-500 active:scale-[0.98]'
@@ -2161,28 +2161,15 @@ export default function POSView({
                   <Clock className="w-3.5 h-3.5 text-amber-500" />
                   <span>تعليق الفاتورة ⏳</span>
                 </button>
-
-                <button
-                  id="pos-save-open-btn"
-                  onClick={handleSaveOpenInvoice}
-                  disabled={cart.length === 0}
-                  className={`py-1.5 md:py-2.5 text-[9px] md:text-xs font-bold rounded-lg md:rounded-xl border transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
-                    cart.length === 0
-                      ? 'bg-transparent border-gray-800 text-gray-600 cursor-not-allowed'
-                      : 'bg-blue-950/20 border-blue-600/40 hover:bg-blue-950 text-blue-400 active:scale-[0.98]'
-                  }`}
-                >
-                  <ClipboardList className="w-3.5 h-3.5 text-blue-400" />
-                  <span>فاتورة مفتوحة 📋</span>
-                </button>
               </div>
             </div>
           </div>
 
-          {/* 4. PREMIUM SLIDE-UP ADVANCED DRAWER OVERLAY */}
+          {/* 4. PREMIUM MODAL ADVANCED DRAWER OVERLAY */}
           {showAdvancedPanel && (
-            <div className="absolute inset-0 bg-black/95 z-35 flex flex-col justify-between p-5 animate-slide-up rounded-3xl" dir="rtl">
-              <div className="space-y-4 overflow-y-auto max-h-[85%] pr-1">
+            <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fade-in" dir="rtl" onClick={() => setShowAdvancedPanel(false)}>
+              <div className="w-full max-w-md max-h-[90vh] bg-[#0a0a0c] border border-gold-500/30 flex flex-col justify-between p-5 rounded-3xl shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              <div className="space-y-4 overflow-y-auto flex-1 pr-1">
                 
                 {/* Drawer Header */}
                 <div className="flex justify-between items-center border-b border-gray-900 pb-3">
@@ -2318,6 +2305,7 @@ export default function POSView({
               >
                 تطبيق وحفظ الخصومات والتعديلات 💾
               </button>
+              </div>
             </div>
           )}
 
@@ -2327,8 +2315,8 @@ export default function POSView({
 
       {/* --- CART ITEM DELETE CONFIRMATION MODAL --- */}
       {deletingCartItem && (
-        <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4 animate-fade-in" dir="rtl">
-          <div className="bg-luxury-card border border-luxury-border rounded-3xl w-full max-w-md p-6 relative shadow-2xl">
+        <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4 animate-fade-in overflow-y-auto" dir="rtl">
+          <div className="bg-luxury-card border border-luxury-border rounded-3xl w-full max-w-md max-h-[90vh] overflow-y-auto p-6 relative shadow-2xl my-auto">
             <button
               id="close-cart-delete-modal"
               onClick={() => setDeletingCartItem(null)}
@@ -2387,8 +2375,8 @@ export default function POSView({
 
       {/* --- MODAL 1: Add Item Notes / Quantity Edit Modal --- */}
       {showItemNotesModal && editingCartItemIndex !== null && (
-        <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4 animate-fade-in" dir="rtl">
-          <div className="bg-luxury-card border border-luxury-border rounded-3xl w-full max-w-md p-6 relative">
+        <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4 animate-fade-in overflow-y-auto" dir="rtl">
+          <div className="bg-luxury-card border border-luxury-border rounded-3xl w-full max-w-md max-h-[90vh] overflow-y-auto p-6 relative my-auto">
             <button
               id="close-item-notes-modal"
               onClick={() => setShowItemNotesModal(false)}
@@ -2489,8 +2477,8 @@ export default function POSView({
 
       {/* --- MODAL 2: Add Customer Quick Modal --- */}
       {showAddCustomerModal && (
-        <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4 animate-fade-in" dir="rtl">
-          <form onSubmit={handleAddCustomer} className="bg-luxury-card border border-luxury-border rounded-3xl w-full max-w-md p-6 relative">
+        <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4 animate-fade-in overflow-y-auto" dir="rtl">
+          <form onSubmit={handleAddCustomer} className="bg-luxury-card border border-luxury-border rounded-3xl w-full max-w-md max-h-[90vh] overflow-y-auto p-6 relative my-auto">
             <button
               type="button"
               id="close-add-customer-pos"
@@ -4019,7 +4007,7 @@ export default function POSView({
       {/* --- MODAL 4: High fidelity Receipt Printer Preview modal --- */}
       {showReceiptModal && recentInvoice && (
         <div className="fixed inset-0 bg-black/85 flex items-center justify-center z-50 p-4 animate-fade-in overflow-y-auto" dir="rtl">
-          <div className="bg-luxury-card border border-luxury-border rounded-3xl w-full max-w-sm p-6 relative">
+          <div className="bg-luxury-card border border-luxury-border rounded-3xl w-full max-w-sm max-h-[92vh] overflow-y-auto p-6 relative my-auto">
             <button
               id="close-receipt-modal"
               onClick={() => setShowReceiptModal(false)}

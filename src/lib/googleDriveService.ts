@@ -7,7 +7,7 @@ import firebaseConfig from '../../firebase-applet-config.json';
 import { GoogleSignIn } from '@capawesome/capacitor-google-sign-in';
 import { Capacitor } from '@capacitor/core';
 import { auth } from './firebaseClient';
-import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
+import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, User } from 'firebase/auth';
 
 export interface GoogleDriveUser {
   email: string;
@@ -31,6 +31,82 @@ export interface GoogleDriveBackupFile {
 }
 
 const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+const LEGACY_STALE_CLIENT_PREFIX = '864337937711-';
+
+export const DRIVE_SCOPES = [
+  DRIVE_FILE_SCOPE,
+  'https://www.googleapis.com/auth/userinfo.email',
+  'https://www.googleapis.com/auth/userinfo.profile'
+];
+
+export const DEFAULT_GOOGLE_CLIENT_ID =
+  (firebaseConfig as { oAuthClientId?: string }).oAuthClientId ||
+  '834307898677-6sh4d2s80ucmvk7u8k4c2f647ij418v2.apps.googleusercontent.com';
+
+// In-memory Drive session cache (never persisted to localStorage or sessionStorage)
+let cachedDriveUser: GoogleDriveUser | null = null;
+let isSigningIn = false;
+
+// Clean up any legacy persisted tokens from earlier versions
+if (typeof window !== 'undefined') {
+  try {
+    window.localStorage?.removeItem('cafe_google_drive_user');
+    window.sessionStorage?.removeItem('cafe_google_drive_user');
+  } catch {
+    // Ignore storage cleanup restrictions
+  }
+}
+
+export function getCachedGoogleDriveUser(): GoogleDriveUser | null {
+  if (!cachedDriveUser || !cachedDriveUser.accessToken) {
+    return null;
+  }
+  if (cachedDriveUser.expiresAt && Date.now() >= cachedDriveUser.expiresAt) {
+    cachedDriveUser = null;
+    return null;
+  }
+  return cachedDriveUser;
+}
+
+export function setCachedGoogleDriveUser(user: GoogleDriveUser | null): void {
+  cachedDriveUser = user && user.accessToken ? user : null;
+}
+
+export function clearCachedGoogleDriveUser(): void {
+  cachedDriveUser = null;
+}
+
+export async function getAccessToken(): Promise<string | null> {
+  return getCachedGoogleDriveUser()?.accessToken || null;
+}
+
+/**
+ * Initialize Firebase Auth state listener for Google Drive in-memory token lifecycle.
+ * Clears cached token when the user signs out.
+ */
+export function initGoogleDriveAuth(
+  onAuthSuccess?: (driveUser: GoogleDriveUser, firebaseUser: User | null) => void,
+  onAuthFailure?: () => void
+): () => void {
+  return onAuthStateChanged(auth, (firebaseUser: User | null) => {
+    const activeUser = getCachedGoogleDriveUser();
+    if (firebaseUser) {
+      if (activeUser) {
+        onAuthSuccess?.(activeUser, firebaseUser);
+      } else if (!isSigningIn) {
+        cachedDriveUser = null;
+        onAuthFailure?.();
+      }
+    } else if (activeUser) {
+      // Clear cached token if user signed out of Firebase Auth
+      cachedDriveUser = null;
+      onAuthFailure?.();
+    } else if (!isSigningIn) {
+      cachedDriveUser = null;
+      onAuthFailure?.();
+    }
+  });
+}
 
 // Ensure GIS script is loaded
 export function loadGisScript(): Promise<void> {
@@ -44,7 +120,7 @@ export function loadGisScript(): Promise<void> {
     script.async = true;
     script.defer = true;
     script.onload = () => resolve();
-    script.onerror = () => resolve(); // continue even if script block
+    script.onerror = () => resolve();
     document.head.appendChild(script);
   });
 }
@@ -68,23 +144,28 @@ export async function fetchGoogleProfile(accessToken: string): Promise<{ email: 
         picture: data.picture
       };
     }
-  } catch (e) {
+  } catch {
     // Quietly ignore profile fetch failures
   }
   return null;
 }
 
+function buildDriveProvider(forceAccountSelection: boolean = true): GoogleAuthProvider {
+  const provider = new GoogleAuthProvider();
+  DRIVE_SCOPES.forEach((scope) => provider.addScope(scope));
+  if (forceAccountSelection) {
+    provider.setCustomParameters({ prompt: 'select_account' });
+  }
+  return provider;
+}
+
 /**
- * Fallback Web sign-in using Firebase Auth GoogleAuthProvider popup
+ * Web sign-in using Firebase Auth GoogleAuthProvider popup (primary on Web/Laptop)
  */
 export async function signInWithFirebaseGooglePopup(): Promise<GoogleDriveUser | null> {
   try {
-    const provider = new GoogleAuthProvider();
-    provider.addScope(DRIVE_FILE_SCOPE);
-    provider.addScope('https://www.googleapis.com/auth/userinfo.email');
-    provider.addScope('https://www.googleapis.com/auth/userinfo.profile');
-    provider.setCustomParameters({ prompt: 'select_account' });
-
+    isSigningIn = true;
+    const provider = buildDriveProvider(true);
     const result = await signInWithPopup(auth, provider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     const accessToken = credential?.accessToken;
@@ -97,119 +178,60 @@ export async function signInWithFirebaseGooglePopup(): Promise<GoogleDriveUser |
     const name = result.user.displayName || 'مستخدم Google';
     const picture = result.user.photoURL || undefined;
 
-    return {
+    const driveUser: GoogleDriveUser = {
       accessToken,
-      expiresAt: Date.now() + 3600 * 1000,
+      expiresAt: Date.now() + 3500 * 1000,
       email,
       name,
       picture
     };
+
+    setCachedGoogleDriveUser(driveUser);
+    return driveUser;
   } catch (err: any) {
     console.warn('[Firebase Google Popup] Sign-in notice:', err);
+    const code = String(err?.code || '');
+    const msg = String(err?.message || '').toLowerCase();
+    if (code === 'auth/popup-blocked') {
+      throw new Error('تم حظر النافذة المنبثقة من قِبل المتصفح. يرجى السماح بالنوافذ المنبثقة (Popups) وإعادة المحاولة.');
+    }
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      throw new Error('تم إغلاق نافذة تسجيل الدخول قبل إتمام الربط.');
+    }
+    if (code === 'auth/unauthorized-domain' || msg.includes('unauthorized-domain')) {
+      throw new Error(`ORIGIN_MISMATCH: ${window.location.origin}`);
+    }
     throw err;
+  } finally {
+    isSigningIn = false;
   }
 }
 
-export const DEFAULT_GOOGLE_CLIENT_ID =
-  '864337937711-f5r4n9td21hf187o22f8du4vbfcq79al.apps.googleusercontent.com';
-
-/**
- * Trigger OAuth Sign-In flow with Google Identity Services or Custom Token Prompt
- */
-export async function requestGoogleDriveAuth(clientId?: string): Promise<GoogleDriveUser | null> {
+function resolveEffectiveClientId(clientId?: string): string {
   const storedSettings = ((): any => {
     try {
-      const s = localStorage.getItem('cafe_settings') || localStorage.getItem('cafe_eldeeb_settings');
+      const s = window.localStorage?.getItem('cafe_settings') || window.localStorage?.getItem('cafe_eldeeb_settings');
       return s ? JSON.parse(s) : null;
-    } catch { return null; }
+    } catch {
+      return null;
+    }
   })();
 
-  const passedClientId = (clientId && clientId.includes('.apps.googleusercontent.com')) ? clientId.trim() : null;
-  const settingsClientId = (storedSettings?.google_drive_client_id && storedSettings.google_drive_client_id.includes('.apps.googleusercontent.com')) ? storedSettings.google_drive_client_id.trim() : null;
+  const isValidCustom = (id?: string | null) =>
+    Boolean(id && id.includes('.apps.googleusercontent.com') && !id.trim().startsWith(LEGACY_STALE_CLIENT_PREFIX));
 
-  const resolvedClientId = passedClientId || settingsClientId || DEFAULT_GOOGLE_CLIENT_ID;
+  const passedClientId = isValidCustom(clientId) ? clientId!.trim() : null;
+  const settingsClientId = isValidCustom(storedSettings?.google_drive_client_id)
+    ? storedSettings.google_drive_client_id.trim()
+    : null;
 
-  // ==========================================
-  // 1. Android Native Flow (Capacitor Native Platform)
-  // ==========================================
-  if (Capacitor.isNativePlatform()) {
-    const maskedClientId = resolvedClientId ? `...${resolvedClientId.slice(-15)}` : 'MISSING';
-    console.log('[Android Native GoogleDrive] Starting Native Auth Flow:', {
-      platform: Capacitor.getPlatform(),
-      appId: 'com.eldeeb.pos',
-      clientIdSuffix: maskedClientId,
-      scopesCount: 3
-    });
+  return passedClientId || settingsClientId || DEFAULT_GOOGLE_CLIENT_ID;
+}
 
-    const scopes = [
-      DRIVE_FILE_SCOPE,
-      'https://www.googleapis.com/auth/userinfo.email',
-      'https://www.googleapis.com/auth/userinfo.profile'
-    ];
-
-    try {
-      await GoogleSignIn.initialize({
-        clientId: resolvedClientId,
-        scopes
-      });
-      console.log('[Android Native GoogleDrive] GoogleSignIn.initialize succeeded.');
-    } catch (initErr: any) {
-      console.warn('[Android Native GoogleDrive] GoogleSignIn.initialize notice:', initErr?.message || initErr);
-    }
-
-    try {
-      console.log('[Android Native GoogleDrive] Calling GoogleSignIn.signIn()...');
-      const result = await GoogleSignIn.signIn();
-      console.log('[Android Native GoogleDrive] GoogleSignIn.signIn result received:', {
-        hasUserId: !!result?.userId,
-        hasEmail: !!result?.email,
-        hasIdToken: !!result?.idToken,
-        hasAccessToken: !!result?.accessToken,
-        accessTokenType: result?.accessToken?.startsWith('eyJ') ? 'JWT_ID_TOKEN' : (result?.accessToken ? 'OAUTH2_TOKEN' : 'NONE'),
-        hasServerAuthCode: !!result?.serverAuthCode
-      });
-
-      // 1. If valid OAuth2 access token received
-      if (result?.accessToken && !result.accessToken.startsWith('eyJ')) {
-        let profile = null;
-        try {
-          profile = await fetchGoogleProfile(result.accessToken);
-        } catch (verifyErr: any) {
-          console.warn('[Android Native GoogleDrive] Profile fetch notice:', verifyErr?.message || verifyErr);
-        }
-
-        const userEmail = profile?.email || result?.email || 'user@google.com';
-        const userName = profile?.name || result?.displayName || result?.givenName || 'مستخدم Google';
-        const userPic = profile?.picture || result?.imageUrl || undefined;
-
-        console.log('[Android Native GoogleDrive] Native Sign-in completed successfully for:', userEmail);
-        return {
-          accessToken: result.accessToken,
-          expiresAt: Date.now() + 3600 * 1000,
-          email: userEmail,
-          name: userName,
-          picture: userPic
-        };
-      }
-
-      // If no valid OAuth2 access token was returned
-      throw new Error('لم يتم استلام تصريح Google Drive (OAuth Access Token). يرجى منح صلاحية الوصول لحفظ الملفات عند تسجيل الدخول.');
-    } catch (nativeErr: any) {
-      console.warn('[Android Native GoogleDrive] Native sign-in notice:', nativeErr);
-      const rawMsg = (nativeErr?.message || String(nativeErr || '')).toLowerCase();
-      if (rawMsg.includes('sign_in_canceled') || rawMsg.includes('user_canceled') || rawMsg.includes('12501')) {
-        throw new Error('تم إلغاء اختيار حساب Google.');
-      }
-      throw new Error(nativeErr?.message || 'فشل تسجيل الدخول بحساب Google على الجهاز.');
-    }
-  }
-
-  // ==========================================
-  // 2. Google Identity Services (GIS) Token Client Flow (Primary Standard for Web & Preview)
-  // ==========================================
+async function signInWithGisTokenClient(resolvedClientId: string, forcePrompt: boolean = false): Promise<GoogleDriveUser> {
   await loadGisScript();
 
-  const gisUser = await new Promise<GoogleDriveUser>((resolve, reject) => {
+  return await new Promise<GoogleDriveUser>((resolve, reject) => {
     let hasFinished = false;
 
     const timeoutId = setTimeout(() => {
@@ -222,14 +244,14 @@ export async function requestGoogleDriveAuth(clientId?: string): Promise<GoogleD
     const google = (window as any).google;
     if (!google?.accounts?.oauth2) {
       clearTimeout(timeoutId);
-      reject(new Error('تعذر تحميل مكتبة مصادقة Google Identity Services. تأكد من اتصال الإنترنت.'));
+      reject(new Error('تعذر تحميل مكتبة مصادقة Google. تأكد من اتصال الإنترنت.'));
       return;
     }
 
     try {
       const clientConfig: any = {
         client_id: resolvedClientId,
-        scope: `${DRIVE_FILE_SCOPE} https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile`,
+        scope: DRIVE_SCOPES.join(' '),
         callback: async (response: any) => {
           if (hasFinished) return;
           if (response && response.access_token && !response.error) {
@@ -239,7 +261,7 @@ export async function requestGoogleDriveAuth(clientId?: string): Promise<GoogleD
               const token = response.access_token;
               const expiresIn = response.expires_in || 3600;
               const profile = await fetchGoogleProfile(token);
-              
+
               const user: GoogleDriveUser = {
                 accessToken: token,
                 expiresAt: Date.now() + expiresIn * 1000,
@@ -247,14 +269,17 @@ export async function requestGoogleDriveAuth(clientId?: string): Promise<GoogleD
                 name: profile?.name || 'مستخدم Google',
                 picture: profile?.picture
               };
+              setCachedGoogleDriveUser(user);
               resolve(user);
-            } catch (pErr) {
-              resolve({
+            } catch {
+              const fallbackUser: GoogleDriveUser = {
                 accessToken: response.access_token,
                 expiresAt: Date.now() + 3600 * 1000,
                 email: 'user@google.com',
                 name: 'مستخدم Google'
-              });
+              };
+              setCachedGoogleDriveUser(fallbackUser);
+              resolve(fallbackUser);
             }
           } else {
             hasFinished = true;
@@ -287,18 +312,11 @@ export async function requestGoogleDriveAuth(clientId?: string): Promise<GoogleD
           } else {
             reject(new Error(err?.message || 'تعذر إتمام المصادقة مع Google Drive.'));
           }
-        },
-        onerror: (err: any) => {
-          if (hasFinished) return;
-          hasFinished = true;
-          clearTimeout(timeoutId);
-          console.warn('GIS Auth onerror:', err);
-          reject(new Error('حدث خطأ أثناء فتح نافذة مصادقة Google.'));
         }
       };
 
       const client = google.accounts.oauth2.initTokenClient(clientConfig);
-      client.requestAccessToken({ prompt: '' });
+      client.requestAccessToken({ prompt: forcePrompt ? 'select_account' : '' });
     } catch (e: any) {
       if (!hasFinished) {
         hasFinished = true;
@@ -312,8 +330,96 @@ export async function requestGoogleDriveAuth(clientId?: string): Promise<GoogleD
       }
     }
   });
+}
 
-  return gisUser;
+/**
+ * Trigger OAuth Sign-In flow:
+ * - On Capacitor Android: Native GoogleSignIn
+ * - On Web / Laptop: Firebase Auth GoogleAuthProvider popup first, with GIS fallback
+ */
+export async function requestGoogleDriveAuth(clientId?: string, forcePrompt: boolean = true): Promise<GoogleDriveUser | null> {
+  const resolvedClientId = resolveEffectiveClientId(clientId);
+
+  // ==========================================
+  // 1. Android Native Flow (Capacitor Native Platform)
+  // ==========================================
+  if (Capacitor.isNativePlatform()) {
+    const scopes = [...DRIVE_SCOPES];
+
+    try {
+      await GoogleSignIn.initialize({
+        clientId: resolvedClientId,
+        scopes
+      });
+    } catch (initErr: any) {
+      console.warn('[Android Native GoogleDrive] GoogleSignIn.initialize notice:', initErr?.message || initErr);
+    }
+
+    try {
+      isSigningIn = true;
+      const result = await GoogleSignIn.signIn();
+
+      if (result?.accessToken && !result.accessToken.startsWith('eyJ')) {
+        let profile = null;
+        try {
+          profile = await fetchGoogleProfile(result.accessToken);
+        } catch {
+          // Ignore optional profile lookup failure
+        }
+
+        const nativeUser: GoogleDriveUser = {
+          accessToken: result.accessToken,
+          expiresAt: Date.now() + 3600 * 1000,
+          email: profile?.email || result?.email || 'user@google.com',
+          name: profile?.name || result?.displayName || result?.givenName || 'مستخدم Google',
+          picture: profile?.picture || result?.imageUrl || undefined
+        };
+        setCachedGoogleDriveUser(nativeUser);
+        return nativeUser;
+      }
+
+      throw new Error('لم يتم استلام تصريح Google Drive (Access Token). يرجى منح صلاحية الوصول لحفظ الملفات عند تسجيل الدخول.');
+    } catch (nativeErr: any) {
+      console.warn('[Android Native GoogleDrive] Native sign-in notice:', nativeErr);
+      const rawMsg = (nativeErr?.message || String(nativeErr || '')).toLowerCase();
+      if (rawMsg.includes('sign_in_canceled') || rawMsg.includes('user_canceled') || rawMsg.includes('12501')) {
+        throw new Error('تم إلغاء اختيار حساب Google.');
+      }
+      throw new Error(nativeErr?.message || 'فشل تسجيل الدخول بحساب Google على الجهاز.');
+    } finally {
+      isSigningIn = false;
+    }
+  }
+
+  // ==========================================
+  // 2. Web & Laptop Primary Flow: Firebase Auth Google Popup
+  // ==========================================
+  try {
+    const firebaseUser = await signInWithFirebaseGooglePopup();
+    if (firebaseUser && firebaseUser.accessToken) {
+      return firebaseUser;
+    }
+  } catch (popupErr: any) {
+    const errMsg = String(popupErr?.message || '');
+    // If user explicitly closed/cancelled or browser blocked popup, surface directly without opening a second broken popup
+    if (
+      errMsg.includes('تم إغلاق نافذة') ||
+      errMsg.includes('تم حظر النافذة')
+    ) {
+      throw popupErr;
+    }
+    console.warn('[GoogleDrive] Firebase popup fallback to GIS token client:', errMsg);
+  }
+
+  // ==========================================
+  // 3. GIS Token Client Fallback (for custom origins when configured)
+  // ==========================================
+  isSigningIn = true;
+  try {
+    return await signInWithGisTokenClient(resolvedClientId, forcePrompt);
+  } finally {
+    isSigningIn = false;
+  }
 }
 
 /**

@@ -737,7 +737,7 @@ function AppContent() {
           className="fixed inset-0 bg-black/60 z-35 md:hidden"
         />
       )}
-      <aside className={`fixed md:sticky top-0 right-0 h-screen w-64 bg-luxury-card border-l border-luxury-border flex flex-col justify-between p-5 z-40 transition-transform duration-300 ${
+      <aside className={`fixed md:sticky top-0 right-0 h-screen w-64 md:w-56 lg:w-60 xl:w-64 bg-luxury-card border-l border-luxury-border flex flex-col justify-between p-4 lg:p-5 z-40 transition-transform duration-300 shrink-0 ${
         showMobileSidebar ? 'translate-x-0 flex' : 'translate-x-full md:translate-x-0 hidden md:flex'
       }`}>
         
@@ -841,7 +841,7 @@ function AppContent() {
       <main className="flex-1 min-w-0 min-h-0 bg-luxury-bg flex flex-col">
         
         {/* UPPER STATUS BAR HEADER HEADER */}
-        <header className={`${(activeTab === 'dashboard' || activeTab === 'pos') ? 'hidden' : 'sticky top-0 z-30 bg-luxury-card border-b border-luxury-border py-4 px-6 flex justify-between items-center shrink-0'}`}>
+        <header className={`${(activeTab === 'dashboard' || activeTab === 'pos') ? 'hidden' : 'sticky top-0 z-30 bg-luxury-card border-b border-luxury-border py-3 px-4 lg:px-6 flex flex-wrap justify-between items-center gap-2 shrink-0'}`}>
           
           {/* Right Mobile Menu Trigger and Title */}
           <div className="flex items-center gap-3">
@@ -993,7 +993,7 @@ function AppContent() {
         </header>
 
         {/* 4. CHOSEN SUBVIEW ROUTED PANEL */}
-        <div className={`flex-1 min-h-0 ${activeTab === 'pos' ? 'p-2 md:p-4 pb-[68px] md:pb-4 overflow-hidden flex flex-col' : 'p-3 md:p-6 overflow-y-auto pb-24 md:pb-8'}`}>
+        <div className={`flex-1 min-h-0 ${activeTab === 'pos' ? 'p-2 md:p-3 lg:p-4 pb-[68px] md:pb-3 lg:pb-4 overflow-hidden flex flex-col' : 'p-3 md:p-5 lg:p-6 overflow-y-auto pb-24 md:pb-10'}`}>
           {activeTab !== 'dashboard' && activeTab !== 'pos' && (
             <div className="mb-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between bg-[#070707] border border-gold-500/10 p-4 rounded-2xl shadow-md gap-3">
               {hasPermission('dashboard') ? (
@@ -1331,8 +1331,8 @@ function AppContent() {
 
       {/* --- MODAL DIALOG: END SHIFT CLOSURE --- */}
       {showCloseShiftModal && (
-        <div className="fixed inset-0 bg-black/85 flex items-center justify-center z-50 p-4 animate-fade-in" dir="rtl">
-          <form onSubmit={handlePerformDailyClose} className="bg-luxury-card border border-luxury-border rounded-3xl w-full max-w-sm p-6 relative">
+        <div className="fixed inset-0 bg-black/85 flex items-center justify-center z-50 p-4 animate-fade-in overflow-y-auto" dir="rtl">
+          <form onSubmit={handlePerformDailyClose} className="bg-luxury-card border border-luxury-border rounded-3xl w-full max-w-md max-h-[90vh] overflow-y-auto p-6 relative my-auto">
             <button
               type="button"
               id="close-shift-modal-cancel"

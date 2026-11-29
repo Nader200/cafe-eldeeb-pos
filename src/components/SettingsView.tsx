@@ -816,7 +816,7 @@ export default function SettingsView({ onShowSuccessAlert, onShowWarningAlert, o
       </div>
 
       {/* Settings Tab Navigation: Settings -> Accounting */}
-      <div className="flex bg-luxury-card border border-luxury-border p-1.5 rounded-2xl shadow-lg shrink-0 gap-1.5 flex-col sm:flex-row">
+      <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-1.5 bg-luxury-card border border-luxury-border p-1.5 rounded-2xl shadow-lg shrink-0">
         <button
           id="tab-settings-general"
           type="button"

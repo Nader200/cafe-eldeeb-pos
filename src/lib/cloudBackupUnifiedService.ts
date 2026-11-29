@@ -7,6 +7,9 @@ import {
   GoogleDriveUser,
   GoogleDriveBackupFile,
   requestGoogleDriveAuth,
+  getCachedGoogleDriveUser,
+  setCachedGoogleDriveUser,
+  clearCachedGoogleDriveUser,
   listGoogleDriveBackups,
   uploadBackupToGoogleDrive,
   downloadBackupFromGoogleDrive,
@@ -19,10 +22,6 @@ import {
   deleteBackupFromFirebaseStorage,
   FirebaseStorageBackupItem
 } from './firebaseStorageBackupService';
-import { safeStorage } from '../dbService';
-
-const localStorage = safeStorage;
-const G_DRIVE_USER_KEY = 'cafe_google_drive_user';
 
 export type CloudStorageProvider = 'GOOGLE_DRIVE' | 'FIREBASE_STORAGE';
 
@@ -42,46 +41,32 @@ export interface UnifiedBackupItem {
 }
 
 /**
- * Get active Google Drive user from storage
+ * Get active Google Drive user from in-memory cache (no localStorage/sessionStorage token persistence)
  */
 export function getSavedGoogleDriveUser(): GoogleDriveUser | null {
-  try {
-    const raw = localStorage.getItem(G_DRIVE_USER_KEY);
-    if (!raw) return null;
-    const user: GoogleDriveUser = JSON.parse(raw);
-    if (user && user.accessToken) {
-      return user;
-    }
-  } catch (e) {
-    console.warn('Error reading saved Google Drive user:', e);
-  }
-  return null;
+  return getCachedGoogleDriveUser();
 }
 
 /**
- * Save Google Drive user
+ * Update in-memory Google Drive user session
  */
 export function saveGoogleDriveUser(user: GoogleDriveUser | null): void {
-  try {
-    if (user) {
-      localStorage.setItem(G_DRIVE_USER_KEY, JSON.stringify(user));
-    } else {
-      localStorage.removeItem(G_DRIVE_USER_KEY);
-    }
-  } catch (e) {
-    console.warn('Error saving Google Drive user:', e);
+  if (user) {
+    setCachedGoogleDriveUser(user);
+  } else {
+    clearCachedGoogleDriveUser();
   }
 }
 
 /**
  * Perform login to Google Drive
  */
-export async function authenticateGoogleDrive(forcePrompt: boolean = false): Promise<GoogleDriveUser> {
-  const user = await requestGoogleDriveAuth();
+export async function authenticateGoogleDrive(forcePrompt: boolean = true): Promise<GoogleDriveUser> {
+  const user = await requestGoogleDriveAuth(undefined, forcePrompt);
   if (!user || !user.accessToken) {
     throw new Error('لم يتم استلام تصريح Google Drive. يرجى إعادة المحاولة.');
   }
-  saveGoogleDriveUser(user);
+  setCachedGoogleDriveUser(user);
   return user;
 }
 

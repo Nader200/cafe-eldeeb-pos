@@ -725,7 +725,7 @@ export default function DashboardView({
           </svg>
         ),
         action: () => {
-          alert('المزيد من الخيارات السريعة قيد التطوير!');
+          setShowMoreModal(true);
         }
       }
     ];
@@ -861,7 +861,7 @@ export default function DashboardView({
       {/* ==================================================
           2. MINIMAL UNIFIED TIME/DATE/WEATHER CARD (MAX HEIGHT 120PX)
           ================================================== */}
-      <div className="w-full max-w-lg mx-auto bg-[#050505] border border-[#D4AF37]/35 rounded-2xl p-3 h-[90px] flex items-center justify-around shadow-[0_6px_20px_rgba(0,0,0,0.9),inset_0_1px_8px_rgba(255,255,255,0.03)] select-none">
+      <div className="w-full max-w-lg lg:max-w-5xl mx-auto bg-[#050505] border border-[#D4AF37]/35 rounded-2xl p-3 h-[90px] flex items-center justify-around shadow-[0_6px_20px_rgba(0,0,0,0.9),inset_0_1px_8px_rgba(255,255,255,0.03)] select-none">
         {/* Time Column */}
         <div className="flex flex-col items-center flex-1">
           <span className="text-base sm:text-lg font-mono font-black text-[#D4AF37] leading-none">
@@ -910,7 +910,7 @@ export default function DashboardView({
       {/* ==================================================
           3. UNIFIED SINGLE SYSTEM ALERTS TICKER (AUTO SCROLLING MARQUEE)
           ================================================== */}
-      <div className="w-full max-w-lg mx-auto bg-[#0a0a0a] border border-[#D4AF37]/20 rounded-xl p-2 flex items-center gap-2 overflow-hidden shadow-md">
+      <div className="w-full max-w-lg lg:max-w-5xl mx-auto bg-[#0a0a0a] border border-[#D4AF37]/20 rounded-xl p-2 flex items-center gap-2 overflow-hidden shadow-md">
         <div className="flex items-center gap-1 px-2 py-0.5 bg-black border border-[#D4AF37]/35 rounded-lg text-[#D4AF37] text-[10px] font-black z-10 shrink-0 select-none">
           <Bell className="w-3 h-3 text-red-500 animate-pulse" />
           <span>تنبيهات النظام</span>
@@ -936,7 +936,7 @@ export default function DashboardView({
       {/* ==================================================
           3.1. LIVE SHIFT PRODUCT SALES MARQUEE TICKER (عداد مبيعات الأصناف المتحرك للوردية)
           ================================================== */}
-      <div className="w-full max-w-lg mx-auto bg-gradient-to-r from-[#0a0d0a] via-[#0f0e0a] to-[#0a0d0a] border border-[#D4AF37]/35 rounded-xl p-2.5 flex items-center gap-3 overflow-hidden shadow-lg select-none">
+      <div className="w-full max-w-lg lg:max-w-5xl mx-auto bg-gradient-to-r from-[#0a0d0a] via-[#0f0e0a] to-[#0a0d0a] border border-[#D4AF37]/35 rounded-xl p-2.5 flex items-center gap-3 overflow-hidden shadow-lg select-none">
         <div className="flex items-center gap-1.5 px-2.5 py-1 bg-black border border-[#D4AF37]/50 rounded-lg text-gold-400 text-[11px] font-black z-10 shrink-0">
           <Coffee className="w-3.5 h-3.5 text-gold-500 animate-bounce" />
           <span>أصناف الوردية (مبيعات + آجل) ☕</span>
@@ -960,7 +960,7 @@ export default function DashboardView({
 
       {/* PENDING SHIFT HANDOVER ADMIN NOTIFICATION BANNER */}
       {activeShift && activeShift.status === 'PENDING_HANDOVER' && (
-        <div className="w-full max-w-lg mx-auto bg-gradient-to-r from-amber-950/90 via-[#181206] to-amber-950/90 border-2 border-amber-500/60 rounded-2xl p-3.5 shadow-[0_0_20px_rgba(245,158,11,0.25)] flex flex-col sm:flex-row items-center justify-between gap-3 text-right select-none animate-pulse-soft">
+        <div className="w-full max-w-lg lg:max-w-5xl mx-auto bg-gradient-to-r from-amber-950/90 via-[#181206] to-amber-950/90 border-2 border-amber-500/60 rounded-2xl p-3.5 shadow-[0_0_20px_rgba(245,158,11,0.25)] flex flex-col sm:flex-row items-center justify-between gap-3 text-right select-none animate-pulse-soft">
           <div className="flex items-start gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-400 flex items-center justify-center font-black shrink-0 mt-0.5">
               <Clock className="w-5 h-5 text-amber-400 animate-spin" style={{ animationDuration: '6s' }} />
@@ -989,9 +989,10 @@ export default function DashboardView({
       )}
 
       {/* ==================================================
-          3.5. SMALL WIDGET: CURRENT CASH DRAWER BOOK BALANCE (شاشة الرصيد الدفتري للدرج)
+          3.5 & 3.6. DESKTOP/LAPTOP TWO-COLUMN FINANCIAL SUMMARY (الدرج + الخزنة)
           ================================================== */}
-      <div className="w-full max-w-lg mx-auto bg-gradient-to-r from-zinc-950 via-[#0d0d0d] to-zinc-950 border-2 border-[#D4AF37]/40 rounded-2xl p-3.5 shadow-[0_8px_25px_rgba(0,0,0,0.9),0_0_15px_rgba(212,175,55,0.1)] relative overflow-hidden transition-all hover:border-[#D4AF37] select-none">
+      <div className={`w-full max-w-lg ${isAdmin ? 'lg:max-w-5xl lg:grid-cols-2' : 'lg:max-w-2xl lg:grid-cols-1'} mx-auto grid grid-cols-1 gap-4 items-stretch`}>
+      <div className="w-full bg-gradient-to-r from-zinc-950 via-[#0d0d0d] to-zinc-950 border-2 border-[#D4AF37]/40 rounded-2xl p-3.5 shadow-[0_8px_25px_rgba(0,0,0,0.9),0_0_15px_rgba(212,175,55,0.1)] relative overflow-hidden transition-all hover:border-[#D4AF37] select-none flex flex-col justify-between">
         <div className="absolute -top-12 -right-12 w-32 h-32 bg-[#D4AF37]/10 rounded-full blur-2xl pointer-events-none" />
         
         <div className="flex items-center justify-between mb-2.5 pb-2 border-b border-[#D4AF37]/20">
@@ -1142,7 +1143,7 @@ export default function DashboardView({
           3.6. ADMIN-ONLY TREASURY WIDGET (الخزنة الخاصة وقسما الإيجار والجمعية والعجز)
           ================================================== */}
       {isAdmin && (
-        <div className="w-full max-w-lg mx-auto bg-gradient-to-r from-[#0a0d0a] via-[#0d0c09] to-[#110e06] border border-[#D4AF37]/35 rounded-2xl p-3.5 shadow-lg flex flex-col gap-2.5 select-none">
+        <div className="w-full bg-gradient-to-r from-[#0a0d0a] via-[#0d0c09] to-[#110e06] border border-[#D4AF37]/35 rounded-2xl p-3.5 shadow-lg flex flex-col justify-between gap-2.5 select-none">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <div className="w-7 h-7 rounded-lg bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#D4AF37] flex items-center justify-center shrink-0">
@@ -1229,14 +1230,13 @@ export default function DashboardView({
           </div>
         </div>
       )}
+      </div>
 
       {/* ==================================================
-          4. CORE 3D GLASS CIRCLES CONTROL BOARD (SYMMETRICAL, BALANCED)
+          4. CORE 3D GLASS CIRCLES CONTROL BOARD (SYMMETRICAL, BALANCED, RESPONSIVE FOR LAPTOP)
           ================================================== */}
-      <div className="w-full max-w-md mx-auto flex flex-col gap-[20px] select-none py-2 pb-6">
-        
-        {/* Row 1 */}
-        <div className="grid grid-cols-3 gap-[20px] justify-items-center w-full">
+      <div className="w-full max-w-md lg:max-w-5xl mx-auto select-none py-2 pb-6">
+        <div className="grid grid-cols-3 md:grid-cols-5 xl:grid-cols-9 gap-4 sm:gap-5 justify-items-center w-full">
           {/* Button 1: نقطة البيع */}
           <motion.button
             whileHover={{ scale: 1.08, boxShadow: '0 0 18px rgba(212, 175, 55, 0.45)' }}
@@ -1289,10 +1289,7 @@ export default function DashboardView({
               العملاء
             </span>
           </motion.button>
-        </div>
 
-        {/* Row 2 */}
-        <div className="grid grid-cols-3 gap-[20px] justify-items-center w-full">
           {/* Button 4: المخزون */}
           <motion.button
             whileHover={{ scale: 1.08, boxShadow: '0 0 18px rgba(212, 175, 55, 0.45)' }}
@@ -1340,10 +1337,7 @@ export default function DashboardView({
               الموظفين
             </span>
           </motion.button>
-        </div>
 
-        {/* Row 3 */}
-        <div className="grid grid-cols-3 gap-[20px] justify-items-center w-full">
           {/* Button 7: البلايستيشن */}
           <motion.button
             whileHover={{ scale: 1.08, boxShadow: '0 0 18px rgba(212, 175, 55, 0.45)' }}
@@ -1496,9 +1490,7 @@ export default function DashboardView({
         
         {/* Tab 1: حسابي (Profile) */}
         <button
-          onClick={() => {
-            alert('ملف الكاشير الملوكي متاح في قسم الموظفين والإعدادات.');
-          }}
+          onClick={() => onNavigate('employees')}
           className="flex flex-col items-center justify-center gap-1 cursor-pointer select-none active:scale-95 transition-all w-14 sm:w-16 shrink-0"
         >
           <svg className="w-5 h-5 text-gray-400 hover:text-[#D4AF37] transition-all" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
@@ -1537,16 +1529,14 @@ export default function DashboardView({
 
         {/* Tab 4: الإشعارات (Notifications) */}
         <button
-          onClick={() => {
-            alert('🔔 لا توجد إشعارات جديدة غير مقروءة.');
-          }}
+          onClick={() => onNavigate('open-invoices')}
           className="flex flex-col items-center justify-center gap-1 cursor-pointer select-none active:scale-95 transition-all w-14 sm:w-16 shrink-0"
         >
           <svg className="w-5 h-5 text-gray-400 hover:text-[#D4AF37] transition-all" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
             <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
             <path d="M13.73 21a2 2 0 0 1-3.46 0" />
           </svg>
-          <span className="text-[9px] font-black text-gray-400">الإشعارات</span>
+          <span className="text-[9px] font-black text-gray-400">الفواتير</span>
         </button>
 
         {/* Tab 5: المزيد (More - Sidebar Trigger) */}
@@ -1555,7 +1545,7 @@ export default function DashboardView({
             if (onToggleSidebar) {
               onToggleSidebar();
             } else {
-              alert('المزيد من إعدادات كافيه الديب متاحة في القائمة الجانبية.');
+              setShowMoreModal(true);
             }
           }}
           className="flex flex-col items-center justify-center gap-1 cursor-pointer select-none active:scale-95 transition-all w-14 sm:w-16 shrink-0"

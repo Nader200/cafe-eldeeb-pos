@@ -57,14 +57,14 @@
   
   /* Scrollbars styling */
   ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+    width: 7px;
+    height: 7px;
   }
   ::-webkit-scrollbar-track {
     background: #0a0a0a;
   }
   ::-webkit-scrollbar-thumb {
-    background: rgba(var(--gold-rgb), 0.15);
+    background: rgba(var(--gold-rgb), 0.35);
     border-radius: 10px;
   }
   ::-webkit-scrollbar-thumb:hover {

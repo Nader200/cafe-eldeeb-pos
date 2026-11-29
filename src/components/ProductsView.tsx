@@ -355,7 +355,7 @@ export default function ProductsView({ onShowSuccessAlert, onShowWarningAlert }:
           <p className="text-gray-400 text-xs mt-1">تعديل الأسعار والمسميات، مراجعة باركود المنتجات وتعيين المفضلة</p>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             id="manage-categories-btn"
             onClick={() => setShowManageCategoriesModal(true)}

@@ -34,7 +34,8 @@ import {
   DEFAULT_GOOGLE_CLIENT_ID,
   GoogleDriveUser,
   GoogleDriveBackupFile,
-  requestGoogleDriveAuth,
+  initGoogleDriveAuth,
+  clearCachedGoogleDriveUser,
   signInWithFirebaseGooglePopup,
   listGoogleDriveBackups,
   uploadBackupToGoogleDrive,
@@ -44,15 +45,59 @@ import {
 import {
   getSavedGoogleDriveUser,
   saveGoogleDriveUser,
-  authenticateGoogleDrive,
-  UnifiedBackupItem
+  authenticateGoogleDrive
 } from '../lib/cloudBackupUnifiedService';
+
+const LEGACY_STALE_CLIENT_PREFIX = '864337937711-';
+
+function GoogleSignInButton({
+  onClick,
+  disabled,
+  loading,
+  label = 'Sign in with Google',
+  subLabel = 'ربط Google Drive'
+}: {
+  onClick: () => void;
+  disabled?: boolean;
+  loading?: boolean;
+  label?: string;
+  subLabel?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className="inline-flex items-center justify-center gap-2.5 px-4 py-2.5 bg-white hover:bg-gray-100 active:bg-gray-200 text-[#1f1f1f] border border-[#747775]/40 rounded-full shadow-md transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed font-sans"
+    >
+      <span className="w-5 h-5 shrink-0 flex items-center justify-center">
+        <svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" style={{ display: 'block' }}>
+          <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+          <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+          <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+          <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+          <path fill="none" d="M0 0h48v48H0z" />
+        </svg>
+      </span>
+      <span className="text-xs font-bold tracking-tight whitespace-nowrap">
+        {loading ? 'جاري الربط...' : `${label} (${subLabel})`}
+      </span>
+    </button>
+  );
+}
 
 interface GoogleDriveBackupViewProps {
   onShowSuccessAlert: (msg: string) => void;
   onShowWarningAlert: (msg: string) => void;
   onSettingsChanged?: () => void;
 }
+
+type ConfirmActionState =
+  | { type: 'UPLOAD_BACKUP'; fileName: string }
+  | { type: 'DELETE_BACKUP'; backup: GoogleDriveBackupFile }
+  | { type: 'DISCONNECT_DRIVE' }
+  | { type: 'LOCAL_RESTORE'; fileName: string; content: string }
+  | null;
 
 export default function GoogleDriveBackupView({
   onShowSuccessAlert,
@@ -62,6 +107,7 @@ export default function GoogleDriveBackupView({
   const [settings, setSettings] = useState<AppSettings>(() => dbService.getSettings());
   const [googleUser, setGoogleUser] = useState<GoogleDriveUser | null>(() => getSavedGoogleDriveUser());
   const [isConnected, setIsConnected] = useState<boolean>(() => !!getSavedGoogleDriveUser());
+  const [needsAuth, setNeedsAuth] = useState<boolean>(() => !getSavedGoogleDriveUser());
 
   // Backups List
   const [backups, setBackups] = useState<GoogleDriveBackupFile[]>([]);
@@ -76,13 +122,15 @@ export default function GoogleDriveBackupView({
   const [originMismatchError, setOriginMismatchError] = useState<string | null>(null);
   const [copiedOrigin, setCopiedOrigin] = useState<boolean>(false);
   const [showCustomClientConfig, setShowCustomClientConfig] = useState<boolean>(false);
-  const [customClientIdInput, setCustomClientIdInput] = useState<string>(
-    () => settings.google_drive_client_id || DEFAULT_GOOGLE_CLIENT_ID
-  );
+  const [customClientIdInput, setCustomClientIdInput] = useState<string>(() => {
+    const raw = settings.google_drive_client_id;
+    return raw && !raw.startsWith(LEGACY_STALE_CLIENT_PREFIX) ? raw : DEFAULT_GOOGLE_CLIENT_ID;
+  });
 
-  // Restore confirmation modal states
+  // Restore & Explicit Confirmation Modals
   const [selectedBackupToRestore, setSelectedBackupToRestore] = useState<GoogleDriveBackupFile | null>(null);
   const [showRestoreModal, setShowRestoreModal] = useState<boolean>(false);
+  const [confirmAction, setConfirmAction] = useState<ConfirmActionState>(null);
 
   // Login Loading State
   const [isConnectingDrive, setIsConnectingDrive] = useState<boolean>(false);
@@ -90,11 +138,15 @@ export default function GoogleDriveBackupView({
   // Local File Upload Ref
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Load cloud backups on mount
+  // Load cloud backups & subscribe to auth state changes
   useEffect(() => {
     const s = dbService.getSettings();
     setSettings(s);
-    setCustomClientIdInput(s.google_drive_client_id || DEFAULT_GOOGLE_CLIENT_ID);
+    const cleanClientId =
+      s.google_drive_client_id && !s.google_drive_client_id.startsWith(LEGACY_STALE_CLIENT_PREFIX)
+        ? s.google_drive_client_id
+        : DEFAULT_GOOGLE_CLIENT_ID;
+    setCustomClientIdInput(cleanClientId);
 
     // Load cached list first
     loadCachedBackupList();
@@ -103,8 +155,26 @@ export default function GoogleDriveBackupView({
     if (savedUser && savedUser.accessToken) {
       setGoogleUser(savedUser);
       setIsConnected(true);
+      setNeedsAuth(false);
       fetchBackupsFromDrive(savedUser);
+    } else {
+      setNeedsAuth(true);
     }
+
+    const unsubscribe = initGoogleDriveAuth(
+      (activeDriveUser) => {
+        setGoogleUser(activeDriveUser);
+        setIsConnected(true);
+        setNeedsAuth(false);
+      },
+      () => {
+        setGoogleUser(null);
+        setIsConnected(false);
+        setNeedsAuth(true);
+      }
+    );
+
+    return () => unsubscribe();
   }, []);
 
   const loadCachedBackupList = () => {
@@ -146,11 +216,12 @@ export default function GoogleDriveBackupView({
   const handleConnectGoogleDrive = async () => {
     setIsConnectingDrive(true);
     setOriginMismatchError(null);
-    setDiagnosticStatus('جاري فتح نافذة المصادقة وربط حساب Google Drive...');
+    setDiagnosticStatus('جاري فتح نافذة تسجيل الدخول بحساب Google لربط Google Drive...');
     try {
       const user = await authenticateGoogleDrive(true);
       setGoogleUser(user);
       setIsConnected(true);
+      setNeedsAuth(false);
       setOriginMismatchError(null);
       onShowSuccessAlert(`🎉 تم ربط حساب Google Drive بنجاح (${user.email})!`);
       setDiagnosticStatus(`✅ متصل بحساب: ${user.email}`);
@@ -164,10 +235,10 @@ export default function GoogleDriveBackupView({
         msg.includes('unauthorized-domain') ||
         msg.includes('400')
       ) {
-        setOriginMismatchError(typeof window !== 'undefined' ? window.location.origin : 'https://cafe-eldeeb-pos.vercel.app');
+        setOriginMismatchError(typeof window !== 'undefined' ? window.location.origin : '');
       }
       setDiagnosticStatus(`❌ خطأ: ${msg}`);
-      onShowWarningAlert(msg.includes('ORIGIN_MISMATCH') ? 'تنبيه: يتطلب تفعيل نطاق الموقع في إعدادات Google Cloud (انظر الإرشادات بالأسفل).' : msg);
+      onShowWarningAlert(msg.includes('ORIGIN_MISMATCH') ? 'تنبيه: يتطلب تفعيل نطاق الموقع في إعدادات Google Cloud / Firebase (انظر الإرشادات بالأسفل).' : msg);
     } finally {
       setIsConnectingDrive(false);
     }
@@ -195,7 +266,7 @@ export default function GoogleDriveBackupView({
   const handleConnectWithFirebasePopup = async () => {
     setIsConnectingDrive(true);
     setOriginMismatchError(null);
-    setDiagnosticStatus('جاري فتح نافذة مصادقة Firebase Google...');
+    setDiagnosticStatus('جاري فتح نافذة تسجيل الدخول بحساب Google...');
     try {
       const user = await signInWithFirebaseGooglePopup();
       if (!user || !user.accessToken) {
@@ -204,19 +275,20 @@ export default function GoogleDriveBackupView({
       saveGoogleDriveUser(user);
       setGoogleUser(user);
       setIsConnected(true);
+      setNeedsAuth(false);
       setOriginMismatchError(null);
-      onShowSuccessAlert(`🎉 تم ربط حساب Google Drive بنجاح عبر Firebase (${user.email})!`);
+      onShowSuccessAlert(`🎉 تم ربط حساب Google Drive بنجاح (${user.email})!`);
       setDiagnosticStatus(`✅ متصل بحساب: ${user.email}`);
       await fetchBackupsFromDrive(user);
     } catch (err: any) {
       console.error('[GoogleDriveBackupView] Firebase popup connect error:', err);
-      const msg = err?.message || 'فشل الاتصال بـ Google Drive عبر Firebase.';
+      const msg = err?.message || 'فشل الاتصال بـ Google Drive.';
       if (
         msg.includes('ORIGIN_MISMATCH') ||
         msg.includes('unauthorized-domain') ||
         msg.includes('400')
       ) {
-        setOriginMismatchError(typeof window !== 'undefined' ? window.location.origin : 'https://cafe-eldeeb-pos.vercel.app');
+        setOriginMismatchError(typeof window !== 'undefined' ? window.location.origin : '');
       }
       setDiagnosticStatus(`❌ خطأ: ${msg}`);
       onShowWarningAlert(msg);
@@ -225,15 +297,21 @@ export default function GoogleDriveBackupView({
     }
   };
 
-  const handleDisconnectGoogleDrive = async () => {
-    if (confirm('هل أنت متأكد من تسجيل الخروج وفصل حساب Google Drive؟')) {
-      saveGoogleDriveUser(null);
-      setGoogleUser(null);
-      setIsConnected(false);
-      setBackups([]);
-      localStorage.removeItem('cafe_google_drive_backups_cache');
-      onShowSuccessAlert('تم فصل حساب Google Drive بنجاح.');
-    }
+  const handleDisconnectGoogleDrive = () => {
+    setConfirmAction({ type: 'DISCONNECT_DRIVE' });
+  };
+
+  const executeDisconnectGoogleDrive = () => {
+    clearCachedGoogleDriveUser();
+    saveGoogleDriveUser(null);
+    setGoogleUser(null);
+    setIsConnected(false);
+    setNeedsAuth(true);
+    setBackups([]);
+    setDiagnosticStatus(null);
+    localStorage.removeItem('cafe_google_drive_backups_cache');
+    setConfirmAction(null);
+    onShowSuccessAlert('تم فصل حساب Google Drive بنجاح.');
   };
 
   const handleToggleAutoBackup = (enabled: boolean) => {
@@ -252,6 +330,12 @@ export default function GoogleDriveBackupView({
     }
   };
 
+  const buildBackupFileName = () => {
+    const now = new Date();
+    const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}-${String(now.getMinutes()).padStart(2, '0')}`;
+    return `كافيه_الديب_نسخة_احتياطية_${dateStr}.json`;
+  };
+
   const handleCreateBackupNow = async () => {
     const activeUser = googleUser || getSavedGoogleDriveUser();
     if (!activeUser || !activeUser.accessToken) {
@@ -260,15 +344,23 @@ export default function GoogleDriveBackupView({
       return;
     }
 
+    setConfirmAction({ type: 'UPLOAD_BACKUP', fileName: buildBackupFileName() });
+  };
+
+  const executeCreateBackupNow = async (fileName: string) => {
+    setConfirmAction(null);
+    const activeUser = googleUser || getSavedGoogleDriveUser();
+    if (!activeUser || !activeUser.accessToken) {
+      setNeedsAuth(true);
+      onShowWarningAlert('انتهت صلاحية الجلسة، يرجى ربط حساب Google Drive أولاً.');
+      return;
+    }
+
     setIsCreatingBackup(true);
     onShowSuccessAlert('جاري استخراج ونسخ بيانات الكافيه بالكامل وبدء الرفع إلى Google Drive... ☁️');
 
     try {
       const backupJson = dbService.exportBackupData();
-      const now = new Date();
-      const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}-${String(now.getMinutes()).padStart(2, '0')}`;
-      const fileName = `كافيه_الديب_نسخة_احتياطية_${dateStr}.json`;
-
       const newFile = await uploadBackupToGoogleDrive(
         activeUser.accessToken,
         fileName,
@@ -299,6 +391,7 @@ export default function GoogleDriveBackupView({
         saveGoogleDriveUser(null);
         setGoogleUser(null);
         setIsConnected(false);
+        setNeedsAuth(true);
         onShowWarningAlert('انتهت صلاحية الجلسة، يرجى إعادة ربط حساب Google Drive.');
       } else {
         onShowWarningAlert(err?.message || 'حدث خطأ أثناء رفع النسخة الاحتياطية إلى Google Drive.');
@@ -424,14 +517,22 @@ export default function GoogleDriveBackupView({
     }
   };
 
-  const handleDeleteBackup = async (backup: GoogleDriveBackupFile) => {
+  const handleDeleteBackup = (backup: GoogleDriveBackupFile) => {
     const activeUser = googleUser || getSavedGoogleDriveUser();
     if (!activeUser || !activeUser.accessToken) {
       onShowWarningAlert('يرجى تسجيل الدخول إلى Google Drive.');
       return;
     }
 
-    if (!confirm(`⚠️ هل أنت متأكد من حذف النسخة الاحتياطية "${backup.name}" نهائياً من Google Drive؟\n\nلا يمكن التراجع عن هذا الإجراء.`)) {
+    setConfirmAction({ type: 'DELETE_BACKUP', backup });
+  };
+
+  const executeDeleteBackup = async (backup: GoogleDriveBackupFile) => {
+    setConfirmAction(null);
+    const activeUser = googleUser || getSavedGoogleDriveUser();
+    if (!activeUser || !activeUser.accessToken) {
+      setNeedsAuth(true);
+      onShowWarningAlert('يرجى تسجيل الدخول إلى Google Drive.');
       return;
     }
 
@@ -479,7 +580,7 @@ export default function GoogleDriveBackupView({
       onShowSuccessAlert(`تم تنزيل ملف (${backup.name}) على جهازك بنجاح! 📥`);
     } catch (err: any) {
       console.error('[GoogleDriveBackupView] Download to phone error:', err);
-      onShowWarningAlert(err?.message || 'فشل تنزيل الملف على الهاتف.');
+      onShowWarningAlert(err?.message || 'فشل تنزيل الملف على الجهاز.');
     }
   };
 
@@ -495,19 +596,23 @@ export default function GoogleDriveBackupView({
         return;
       }
 
-      if (confirm(`⚠️ تنبيه استعادة محلي:\n\nهل تريد استعادة بيانات الكافيه من الملف المحدد "${file.name}"؟\nسيتم استبدال قاعدة البيانات الحالية بالنظام بالكامل.`)) {
-        const success = dbService.restoreBackupData(content);
-        if (success) {
-          onShowSuccessAlert('🎉 تم استعادة قاعدة البيانات بالكامل من الملف المحلي بنجاح!');
-          setTimeout(() => {
-            window.location.reload();
-          }, 1200);
-        } else {
-          onShowWarningAlert('❌ فشل استعادة ملف البيانات المحلي: بنيته غير صالحة.');
-        }
-      }
+      setConfirmAction({ type: 'LOCAL_RESTORE', fileName: file.name, content });
     };
     reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const executeLocalFileRestore = (content: string) => {
+    setConfirmAction(null);
+    const success = dbService.restoreBackupData(content);
+    if (success) {
+      onShowSuccessAlert('🎉 تم استعادة قاعدة البيانات بالكامل من الملف المحلي بنجاح!');
+      setTimeout(() => {
+        window.location.reload();
+      }, 1200);
+    } else {
+      onShowWarningAlert('❌ فشل استعادة ملف البيانات المحلي: بنيته غير صالحة.');
+    }
   };
 
   return (
@@ -535,19 +640,19 @@ export default function GoogleDriveBackupView({
           </div>
 
           {/* Account Status Badge & Actions */}
-          <div className="flex items-center gap-3 bg-luxury-bg border border-gray-800 p-3 rounded-2xl w-full lg:w-auto justify-between">
+          <div className="flex flex-wrap items-center gap-3 bg-luxury-bg border border-gray-800 p-3 rounded-2xl w-full lg:w-auto justify-between">
             <div className="flex items-center gap-3">
               <div className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm border ${
-                isConnected && googleUser
+                isConnected && !needsAuth && googleUser
                   ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400'
                   : 'bg-amber-500/20 border-amber-500/40 text-amber-400'
               }`}>
                 <Cloud className="w-5 h-5" />
               </div>
               <div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <p className="text-xs font-bold text-white">Google Drive</p>
-                  {isConnected && googleUser ? (
+                  {isConnected && !needsAuth && googleUser ? (
                     <span className="text-[10px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded-full font-extrabold flex items-center gap-1">
                       <CheckCircle className="w-3 h-3 text-emerald-400" />
                       {googleUser.email}
@@ -563,7 +668,7 @@ export default function GoogleDriveBackupView({
             </div>
 
             <div className="flex items-center gap-2">
-              {isConnected && googleUser ? (
+              {isConnected && !needsAuth && googleUser ? (
                 <>
                   <button
                     type="button"
@@ -585,25 +690,11 @@ export default function GoogleDriveBackupView({
                 </>
               ) : (
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
+                  <GoogleSignInButton
                     onClick={handleConnectGoogleDrive}
                     disabled={isConnectingDrive}
-                    className="px-3 py-2 bg-gradient-to-r from-gold-600 to-gold-500 text-black text-xs font-extrabold rounded-xl shadow hover:opacity-90 transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  >
-                    <LogIn className={`w-3.5 h-3.5 ${isConnectingDrive ? 'animate-spin' : ''}`} />
-                    {isConnectingDrive ? 'جاري الربط...' : 'ربط حساب Google Drive'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleConnectWithFirebasePopup}
-                    disabled={isConnectingDrive}
-                    className="px-3 py-2 bg-luxury-bg border border-gold-600/30 hover:border-gold-500 text-gold-400 hover:text-gold-300 text-xs font-bold rounded-xl transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                    title="طريقة بديلة عبر نافذة Firebase المنبثقة"
-                  >
-                    <ShieldCheck className="w-3.5 h-3.5 text-gold-500" />
-                    <span>نافذة بديلة (Firebase)</span>
-                  </button>
+                    loading={isConnectingDrive}
+                  />
                 </div>
               )}
             </div>
@@ -866,22 +957,20 @@ export default function GoogleDriveBackupView({
             <RefreshCw className="w-6 h-6 text-gold-500 animate-spin" />
             <span>جاري جلب قائمة النسخ الاحتياطية من Google Drive...</span>
           </div>
-        ) : !isConnected || !googleUser ? (
-          <div className="py-12 text-center text-gray-400 text-xs space-y-3 bg-luxury-bg/50 border border-dashed border-gray-800 rounded-2xl p-6">
+        ) : !isConnected || needsAuth || !googleUser ? (
+          <div className="py-10 text-center text-gray-400 text-xs space-y-4 bg-luxury-bg/50 border border-dashed border-gray-800 rounded-2xl p-6">
             <Lock className="w-8 h-8 text-amber-500 mx-auto" />
             <p className="font-bold text-white text-sm">يتطلب الوصول ربط حساب Google Drive</p>
             <p className="text-gray-400 text-xs max-w-md mx-auto">
-              لحفظ واستعراض النسخ الاحتياطية السحابية، يرجى ربط حساب Google Drive الخاص بك بضغطة زر واحدة.
+              لحفظ واستعراض النسخ الاحتياطية السحابية بأمان على اللاب توب، سجّل الدخول بحساب Google لمنح صلاحية حفظ ملفات النسخ الاحتياطي.
             </p>
-            <button
-              type="button"
-              onClick={handleConnectGoogleDrive}
-              disabled={isConnectingDrive}
-              className="px-4 py-2 bg-gradient-to-r from-gold-600 to-gold-500 text-black font-extrabold text-xs rounded-xl shadow transition-all cursor-pointer inline-flex items-center gap-2"
-            >
-              <LogIn className="w-4 h-4" />
-              {isConnectingDrive ? 'جاري الربط...' : 'ربط حساب Google Drive الآن'}
-            </button>
+            <div className="flex justify-center pt-1">
+              <GoogleSignInButton
+                onClick={handleConnectGoogleDrive}
+                disabled={isConnectingDrive}
+                loading={isConnectingDrive}
+              />
+            </div>
           </div>
         ) : backups.length === 0 ? (
           <div className="py-12 text-center text-gray-500 text-xs space-y-2 bg-luxury-bg/50 border border-dashed border-gray-800 rounded-2xl">
@@ -969,8 +1058,8 @@ export default function GoogleDriveBackupView({
 
       {/* 4. Restoration Confirmation & Safety Backup Prompt Modal */}
       {showRestoreModal && selectedBackupToRestore && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-fade-in" dir="rtl">
-          <div className="bg-luxury-card border border-gold-600/30 rounded-3xl p-6 max-w-lg w-full shadow-2xl relative space-y-6">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-fade-in overflow-y-auto" dir="rtl">
+          <div className="bg-luxury-card border border-gold-600/30 rounded-3xl p-6 max-w-lg w-full shadow-2xl relative space-y-6 max-h-[90vh] overflow-y-auto my-auto">
             
             <div className="flex items-center justify-between pb-3 border-b border-gray-900">
               <div className="flex items-center gap-3">
@@ -1037,6 +1126,100 @@ export default function GoogleDriveBackupView({
               </button>
             </div>
 
+          </div>
+        </div>
+      )}
+
+      {/* 5. Explicit User Confirmation Modal for Upload / Delete / Disconnect / Local Restore */}
+      {confirmAction && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-fade-in overflow-y-auto" dir="rtl">
+          <div className="bg-luxury-card border border-gold-600/30 rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto my-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-900">
+              <h3 className="text-sm font-black text-white flex items-center gap-2">
+                <AlertTriangle className={`w-5 h-5 ${confirmAction.type === 'DELETE_BACKUP' ? 'text-red-400' : 'text-gold-400'}`} />
+                {confirmAction.type === 'UPLOAD_BACKUP' && 'تأكيد رفع نسخة احتياطية إلى Google Drive'}
+                {confirmAction.type === 'DELETE_BACKUP' && 'تأكيد حذف نسخة احتياطية من Google Drive'}
+                {confirmAction.type === 'DISCONNECT_DRIVE' && 'تأكيد فصل حساب Google Drive'}
+                {confirmAction.type === 'LOCAL_RESTORE' && 'تأكيد استعادة البيانات من ملف محلي'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setConfirmAction(null)}
+                className="text-gray-400 hover:text-white p-1 rounded-lg transition-all cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="text-xs text-gray-300 leading-relaxed space-y-2 bg-luxury-bg border border-gray-800 rounded-2xl p-4">
+              {confirmAction.type === 'UPLOAD_BACKUP' && (
+                <>
+                  <p>سيتم إنشاء ورفع ملف نسخة احتياطية كاملة لبيانات الكافيه إلى حساب Google Drive المرتبط:</p>
+                  <p className="font-mono text-gold-400 text-[11px] break-all" dir="ltr">{confirmAction.fileName}</p>
+                </>
+              )}
+              {confirmAction.type === 'DELETE_BACKUP' && (
+                <>
+                  <p className="text-red-300 font-bold">هل أنت متأكد من حذف هذا الملف نهائياً من Google Drive؟ لا يمكن التراجع عن هذا الإجراء.</p>
+                  <p className="font-mono text-white text-[11px] break-all" dir="ltr">{confirmAction.backup.name}</p>
+                </>
+              )}
+              {confirmAction.type === 'DISCONNECT_DRIVE' && (
+                <p>سيتم تسجيل الخروج من جلسة Google Drive الحالية على هذا المتصفح. يمكنك إعادة الربط في أي وقت.</p>
+              )}
+              {confirmAction.type === 'LOCAL_RESTORE' && (
+                <>
+                  <p className="text-amber-300 font-bold">سيتم استبدال قاعدة البيانات الحالية بالكامل بمحتوى الملف التالي:</p>
+                  <p className="font-mono text-gold-400 text-[11px] break-all" dir="ltr">{confirmAction.fileName}</p>
+                </>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setConfirmAction(null)}
+                className="px-4 py-2.5 bg-luxury-bg border border-gray-800 hover:bg-gray-800 text-gray-300 text-xs font-bold rounded-xl transition-all cursor-pointer"
+              >
+                إلغاء
+              </button>
+              {confirmAction.type === 'UPLOAD_BACKUP' && (
+                <button
+                  type="button"
+                  onClick={() => executeCreateBackupNow(confirmAction.fileName)}
+                  className="px-4 py-2.5 bg-gradient-to-r from-gold-600 to-gold-500 text-black text-xs font-black rounded-xl shadow hover:opacity-90 transition-all cursor-pointer"
+                >
+                  تأكيد والرفع الآن
+                </button>
+              )}
+              {confirmAction.type === 'DELETE_BACKUP' && (
+                <button
+                  type="button"
+                  onClick={() => executeDeleteBackup(confirmAction.backup)}
+                  className="px-4 py-2.5 bg-red-600 hover:bg-red-500 text-white text-xs font-black rounded-xl shadow transition-all cursor-pointer"
+                >
+                  تأكيد الحذف نهائياً
+                </button>
+              )}
+              {confirmAction.type === 'DISCONNECT_DRIVE' && (
+                <button
+                  type="button"
+                  onClick={executeDisconnectGoogleDrive}
+                  className="px-4 py-2.5 bg-red-600 hover:bg-red-500 text-white text-xs font-black rounded-xl shadow transition-all cursor-pointer"
+                >
+                  تأكيد الفصل
+                </button>
+              )}
+              {confirmAction.type === 'LOCAL_RESTORE' && (
+                <button
+                  type="button"
+                  onClick={() => executeLocalFileRestore(confirmAction.content)}
+                  className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black rounded-xl shadow transition-all cursor-pointer"
+                >
+                  تأكيد الاستعادة
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}

@@ -1031,7 +1031,7 @@ export default function OpenInvoicesView({
   };
 
   return (
-    <div className="flex flex-col lg:h-full gap-5 animate-fade-in" dir="rtl">
+    <div className="flex flex-col gap-5 animate-fade-in" dir="rtl">
       
       {/* Visual Tab Bar Header */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-luxury-card border border-luxury-border p-4 rounded-3xl shrink-0 shadow-lg">
@@ -1072,10 +1072,10 @@ export default function OpenInvoicesView({
         </div>
       </div>
 
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-5 lg:overflow-hidden">
+      <div className="flex flex-col lg:flex-row items-start gap-5">
         
         {/* RIGHT AREA - Dynamic display based on activeMainTab */}
-        <div className="flex-1 min-h-0 bg-luxury-card border border-luxury-border rounded-3xl p-4 sm:p-5 flex flex-col gap-4 lg:overflow-hidden shadow-xl">
+        <div className="flex-1 w-full min-w-0 bg-luxury-card border border-luxury-border rounded-3xl p-4 sm:p-5 flex flex-col gap-4 shadow-xl">
           
           {activeMainTab === 'invoices' ? (
             <>
@@ -1532,7 +1532,7 @@ export default function OpenInvoicesView({
         {/* LEFT PANEL - Invoice Details & Advanced Operations */}
         <div
           ref={detailsPanelRef}
-          className="w-full lg:w-96 min-h-0 bg-luxury-card border border-luxury-border rounded-3xl p-4 sm:p-5 flex flex-col gap-4 lg:overflow-hidden shadow-xl"
+          className="w-full lg:w-[380px] xl:w-[420px] lg:sticky lg:top-20 lg:max-h-[calc(100dvh-110px)] bg-luxury-card border border-luxury-border rounded-3xl p-4 sm:p-5 flex flex-col gap-4 overflow-y-auto shadow-xl shrink-0"
         >
           
           <div className="border-b border-gray-900 pb-3">
