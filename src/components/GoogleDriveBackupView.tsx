@@ -708,15 +708,27 @@ export default function GoogleDriveBackupView({
         </div>
 
         {diagnosticStatus && (
-          <div className="mt-3 p-3 bg-luxury-bg/80 border border-gray-800 rounded-2xl flex items-center justify-between text-xs font-mono">
-            <span className="text-gray-300">{diagnosticStatus}</span>
-            <button
-              type="button"
-              onClick={() => setDiagnosticStatus(null)}
-              className="text-gray-500 hover:text-white text-[10px] px-2 py-0.5"
-            >
-              إغلاق
-            </button>
+          <div className="mt-3 p-3 bg-luxury-bg/80 border border-gray-800 rounded-2xl flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+            <span className="text-gray-300 break-words flex-1">{diagnosticStatus}</span>
+            <div className="flex items-center gap-2 shrink-0">
+              {typeof window !== 'undefined' && window.self !== window.top && (
+                <a
+                  href={window.location.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-2.5 py-1 bg-gold-600/20 hover:bg-gold-600/30 text-gold-400 border border-gold-500/40 rounded-lg text-[10px] font-sans font-bold transition-all"
+                >
+                  فتح في تبويب مستقل بالمتصفح ↗
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => setDiagnosticStatus(null)}
+                className="text-gray-500 hover:text-white text-[10px] px-2 py-0.5 font-sans"
+              >
+                إغلاق
+              </button>
+            </div>
           </div>
         )}
 

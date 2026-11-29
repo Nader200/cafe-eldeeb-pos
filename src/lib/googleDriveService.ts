@@ -137,7 +137,10 @@ function buildDriveProvider(forceAccountSelection: boolean = true): GoogleAuthPr
   const provider = new GoogleAuthProvider();
   DRIVE_SCOPES.forEach((scope) => provider.addScope(scope));
   if (forceAccountSelection) {
-    provider.setCustomParameters({ prompt: 'select_account' });
+    provider.setCustomParameters({
+      prompt: 'select_account',
+      include_granted_scopes: 'true'
+    });
   }
   return provider;
 }
@@ -154,7 +157,7 @@ export async function signInWithFirebaseGooglePopup(): Promise<GoogleDriveUser |
     const accessToken = credential?.accessToken;
 
     if (!accessToken) {
-      throw new Error('لم يتم استلام تصريح Google Drive Access Token من تسجيل الدخول.');
+      throw new Error('لم يتم استلام صلاحية Google Drive من نافذة تسجيل الدخول. يرجى تحديد مربع الموافقة على الوصول لـ Google Drive عند تسجيل الدخول.');
     }
 
     const email = result.user.email || 'user@google.com';
@@ -179,10 +182,22 @@ export async function signInWithFirebaseGooglePopup(): Promise<GoogleDriveUser |
       throw new Error('تم حظر النافذة المنبثقة من قِبل المتصفح. يرجى السماح بالنوافذ المنبثقة (Popups) وإعادة المحاولة.');
     }
     if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-      throw new Error('تم إغلاق نافذة تسجيل الدخول قبل إتمام الربط.');
+      throw new Error('تم إغلاق نافذة تسجيل الدخول قبل إتمام الربط. إذا أُغلقت تلقائياً جرّب فتح التطبيق في تبويب مستقل بالمتصفح.');
     }
     if (code === 'auth/unauthorized-domain' || msg.includes('unauthorized-domain')) {
       throw new Error(`ORIGIN_MISMATCH: ${window.location.origin}`);
+    }
+    if (code === 'auth/operation-not-allowed') {
+      throw new Error('تسجيل الدخول عبر Google غير مفعّل في إعدادات Firebase Authentication (Sign-in method -> Google).');
+    }
+    if (code === 'auth/web-storage-unsupported' || code === 'auth/operation-not-supported-in-this-environment') {
+      throw new Error('المتصفح يمنع تخزين جلسة المصادقة داخل الإطار المدمج. يرجى فتح التطبيق في تبويب مستقل بالمتصفح والمحاولة مجدداً.');
+    }
+    if (code === 'auth/network-request-failed') {
+      throw new Error('تعذر الاتصال بخوادم المصادقة. تأكد من اتصال الإنترنت وعدم وجود حجب إضافي.');
+    }
+    if (code) {
+      throw new Error(`تعذر إتمام الربط (${code}): ${err?.message || 'خطأ غير متوقع'}`);
     }
     throw err;
   } finally {
