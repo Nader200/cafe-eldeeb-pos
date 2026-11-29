@@ -869,11 +869,15 @@ export default function GoogleDriveBackupView({
             </div>
 
             <p className="text-gray-300 text-xs leading-relaxed mb-3">
-              هذا الإصدار من التطبيق مربوط بمشروع Firebase رقم{' '}
+              النطاق الذي تتصفح منه حالياً هو{' '}
+              <code className="bg-black/70 px-1.5 py-0.5 rounded text-amber-300 font-bold" dir="ltr">
+                {originMismatchError.replace(/^https?:\/\//, '')}
+              </code>{' '}
+              وهو غير مضاف في النطاقات المعتمدة لمشروع Firebase رقم{' '}
               <code className="bg-black/70 px-1.5 py-0.5 rounded text-gold-400 font-bold" dir="ltr">
                 {ACTIVE_FIREBASE_PROJECT_ID}
               </code>
-              . إذا أضفت النطاق في مشروع آخر (مثل <code className="bg-black/70 px-1 rounded text-gray-200" dir="ltr">cafe-eldeeb-pos</code>) فلن يقبله المتصفح هنا إلا بعد إضافته داخل المشروع الصحيح التالي:
+              . (إضافته في مشروع آخر مثل <code className="bg-black/70 px-1 rounded text-gray-200" dir="ltr">cafe-eldeeb-pos</code> لن يفعّل هذا الإصدار).
             </p>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 mb-4 bg-luxury-bg/90 p-3 rounded-2xl border border-amber-500/30">
@@ -918,18 +922,41 @@ export default function GoogleDriveBackupView({
                   </a>
                 </li>
                 <li>
-                  من قسم <strong>Authorized domains</strong> اضغط <strong>Add domain</strong> وألصق اسم النطاق بدون https://:{' '}
+                  من قسم <strong>Authorized domains</strong> اضغط <strong>Add domain</strong> وألصق اسم النطاق فقط بدون <code dir="ltr">https://</code>:{' '}
                   <code className="bg-black/60 px-1.5 py-0.5 rounded text-amber-300" dir="ltr">
                     {originMismatchError.replace(/^https?:\/\//, '')}
                   </code>
                 </li>
+                {!currentHost.endsWith('.run.app') && (
+                  <li>
+                    أو افتح النظام مباشرة من الرابط السحابي المعتمد بالفعل:{' '}
+                    <a
+                      href="https://ais-dev-oavszra2g4vi5gn5qshsm5-474750311910.europe-west2.run.app"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-emerald-400 underline font-bold hover:text-emerald-300"
+                    >
+                      فتح الرابط المفعّل مباشرة ↗
+                    </a>
+                  </li>
+                )}
                 <li>
-                  تأكد من مسح الكاش وإعادة تحميل الصفحة بالضغط على <strong>تحديث الكاش ↻</strong> إذا كانت الصفحة تحتفظ بإصدار قديم.
+                  بعد الحفظ في Firebase اضغط <strong>تحديث الكاش ↻</strong> ثم أعد محاولة الربط.
                 </li>
               </ol>
             </div>
           </div>
         )}
+
+        {/* Current Domain & Firebase Project Info */}
+        <div className="mt-3 pt-3 border-t border-gray-900/60 flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-400">
+          <span>
+            النطاق الحالي: <code className="text-gray-200 font-mono" dir="ltr">{currentHost || 'unknown'}</code>
+          </span>
+          <span>
+            مشروع Firebase: <code className="text-gold-400 font-mono" dir="ltr">{ACTIVE_FIREBASE_PROJECT_ID}</code>
+          </span>
+        </div>
 
         {/* Custom Client ID Toggle / Accordion */}
         <div className="mt-3 pt-3 border-t border-gray-900/60 flex flex-col gap-2">
