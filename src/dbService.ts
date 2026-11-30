@@ -7373,15 +7373,7 @@ export const dbService = {
   },
 
   startFirstBusinessDay: (): void => {
-    // 1. Reset customer credit balances to 0 for all customers, keeping details intact
-    const customers = dbService.getCustomers();
-    const updatedCustomers = customers.map(c => ({
-      ...c,
-      current_balance: 0,
-      wallet_balance: 0,
-      updated_at: new Date().toISOString()
-    }));
-    setLocal(KEYS.CUSTOMERS, updatedCustomers);
+    // 1. Keep customer profiles and their existing credit debts/balances intact (do NOT reset current_balance to 0)
 
     // 2. Clear ONLY demo invoices, expenses, payments, reports, and stats/logs
     isResettingDatabase = true;
