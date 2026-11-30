@@ -538,10 +538,12 @@ export default function GoogleDriveBackupView({
       const success = dbService.restoreBackupData(backupContent);
 
       if (success) {
-        onShowSuccessAlert('🎉 تم استعادة جميع بيانات النظام (المنتجات، الفواتير، العملاء، الموردون، والمخزون) بنجاح!');
+        onShowSuccessAlert('تمت استعادة البيانات محلياً وجاري رفعها للسحابة لتظهر على باقي الأجهزة...');
+        await dbService.flushCloudSyncNow(12000);
+        onShowSuccessAlert('🎉 تم استعادة جميع بيانات النظام ومزامنتها سحابياً بنجاح!');
         setTimeout(() => {
           window.location.reload();
-        }, 1200);
+        }, 800);
       } else {
         onShowWarningAlert('❌ فشل استعادة البيانات: ملف النسخة غير صالح أو تالف.');
       }
@@ -638,14 +640,16 @@ export default function GoogleDriveBackupView({
     e.target.value = '';
   };
 
-  const executeLocalFileRestore = (content: string) => {
+  const executeLocalFileRestore = async (content: string) => {
     setConfirmAction(null);
     const success = dbService.restoreBackupData(content);
     if (success) {
-      onShowSuccessAlert('🎉 تم استعادة قاعدة البيانات بالكامل من الملف المحلي بنجاح!');
+      onShowSuccessAlert('تمت استعادة قاعدة البيانات وجاري رفعها للسحابة لتظهر على جميع الأجهزة...');
+      await dbService.flushCloudSyncNow(12000);
+      onShowSuccessAlert('🎉 تم استعادة قاعدة البيانات بالكامل ومزامنتها سحابياً بنجاح!');
       setTimeout(() => {
         window.location.reload();
-      }, 1200);
+      }, 800);
     } else {
       onShowWarningAlert('❌ فشل استعادة ملف البيانات المحلي: بنيته غير صالحة.');
     }

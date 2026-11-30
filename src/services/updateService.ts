@@ -35,7 +35,8 @@ export async function fetchRemoteVersion(): Promise<RemoteVersionInfo> {
 
 export async function checkForUpdates(
   overridePlatform?: ClientPlatform,
-  userRole: string = 'Admin'
+  userRole: string = 'Admin',
+  isManualCheck: boolean = false
 ): Promise<UpdateCheckResult> {
   const platform = overridePlatform || detectClientPlatform();
   const remoteInfo = await fetchRemoteVersion();
@@ -45,24 +46,23 @@ export async function checkForUpdates(
   const hasUpdate = isNewerVersion(CURRENT_APP_VERSION, remoteVer);
   const isForceUpdate = Boolean(remoteInfo.forceUpdate && hasUpdate);
 
-  // Update last check date in settings
-  dbService.saveSettings({
-    last_update_check_date: now,
-    last_installed_version: CURRENT_APP_VERSION
-  });
-
-  // Log in update history
-  dbService.addUpdateLog({
-    action: hasUpdate ? 'UPDATE_DETECTED' : 'CHECK_FOR_UPDATES',
-    installed_version: CURRENT_APP_VERSION,
-    remote_version: remoteVer,
-    platform: platform,
-    status: hasUpdate ? 'WARNING' : 'INFO',
-    details: hasUpdate
-      ? `يتوفر تحديث جديد (${remoteVer}) لمنصة ${platform === 'android' ? 'أندرويد' : 'الويب'}`
-      : `النظام يحدث بالفعل إلى أحدث إصدار (${CURRENT_APP_VERSION})`,
-    user_role: userRole
-  });
+  // Record check timestamp locally without triggering a Firestore cloud write on every page load
+  try {
+    localStorage.setItem('cafe_last_update_check_date', now);
+    if (isManualCheck || hasUpdate) {
+      dbService.addUpdateLog({
+        action: hasUpdate ? 'UPDATE_DETECTED' : 'CHECK_FOR_UPDATES',
+        installed_version: CURRENT_APP_VERSION,
+        remote_version: remoteVer,
+        platform: platform,
+        status: hasUpdate ? 'WARNING' : 'INFO',
+        details: hasUpdate
+          ? `يتوفر تحديث جديد (${remoteVer}) لمنصة ${platform === 'android' ? 'أندرويد' : 'الويب'}`
+          : `النظام يحدث بالفعل إلى أحدث إصدار (${CURRENT_APP_VERSION})`,
+        user_role: userRole
+      });
+    }
+  } catch {}
 
   return {
     hasUpdate,

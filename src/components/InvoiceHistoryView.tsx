@@ -390,6 +390,24 @@ export default function InvoiceHistoryView({
 
   useEffect(() => {
     loadData();
+    const handleSync = () => loadData();
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') loadData();
+    };
+    window.addEventListener('cafe_db_synced_remote', handleSync);
+    window.addEventListener('open_invoices_updated', handleSync);
+    window.addEventListener('shift_updated', handleSync);
+    window.addEventListener('storage', handleSync);
+    window.addEventListener('focus', handleSync);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('cafe_db_synced_remote', handleSync);
+      window.removeEventListener('open_invoices_updated', handleSync);
+      window.removeEventListener('shift_updated', handleSync);
+      window.removeEventListener('storage', handleSync);
+      window.removeEventListener('focus', handleSync);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, []);
 
   const returnTotals = useMemo(() => {

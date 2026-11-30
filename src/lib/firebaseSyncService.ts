@@ -3,20 +3,24 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { doc, setDoc, onSnapshot, collection, Unsubscribe } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType, ensureFirebaseAuth } from './firebaseClient';
+import { doc, setDoc, deleteDoc, onSnapshot, collection, Unsubscribe, terminate } from 'firebase/firestore';
+import { db, handleFirestoreError, OperationType, ensureFirebaseAuth, ACTIVE_FIRESTORE_DATABASE_ID } from './firebaseClient';
 import { safeStorage } from './safeStorage';
 
-export type SyncStatus = 'connected' | 'syncing' | 'offline' | 'error';
+export type SyncStatus = 'connected' | 'syncing' | 'offline' | 'error' | 'quota_exceeded';
 
 export interface SyncState {
   status: SyncStatus;
   lastSyncTime: string | null;
   deviceId: string;
   cafeId: string;
+  databaseId: string;
   isOnline: boolean;
   syncedKeysCount: number;
+  cloudKeysCount: number;
   pendingDirtyCount: number;
+  lastError: string | null;
+  quotaExceeded: boolean;
 }
 
 const DEVICE_ID_KEY = 'cafe_device_id';
@@ -24,12 +28,19 @@ const DEFAULT_CAFE_ID = 'main_cafe_eldeeb';
 const DELETED_RECORDS_KEY = 'cafe_deleted_records';
 const DIRTY_PREFIX = '__dirty_';
 const META_UPDATED_PREFIX = '__meta_updated_';
+const QUOTA_PAUSE_UNTIL_KEY = '__firebase_quota_pause_until';
+const QUOTA_PAUSE_DAY_KEY = '__firebase_quota_pause_pt_day';
 const MAX_TOMBSTONES = 1000;
 const TOMBSTONE_TTL_MS = 60 * 24 * 60 * 60 * 1000; // 60 days
-const PUSH_DEBOUNCE_MS = 120;
-const FIRESTORE_SAFE_LIMIT_BYTES = 950 * 1024;
+const PUSH_DEBOUNCE_MS = 800;
+const WRITE_TIMEOUT_MS = 8000;
 
-const ALL_SYNC_KEYS: string[] = [
+// Keep individual Firestore documents small and diff per-chunk so single invoice edits only update ~140KB instead of 850KB+
+const CHUNK_THRESHOLD_JSON_BYTES = 180 * 1024;
+const CHUNK_TARGET_JSON_BYTES = 140 * 1024;
+const MAX_SINGLE_ITEM_INLINE_IMAGE_LEN = 350 * 1024;
+
+export const ALL_SYNC_KEYS: string[] = [
   'cafe_deleted_records',
   'cafe_categories', 'cafe_products', 'cafe_customers', 'cafe_suppliers',
   'cafe_supplier_purchases', 'cafe_supplier_payments',
@@ -41,11 +52,22 @@ const ALL_SYNC_KEYS: string[] = [
   'cafe_customer_notes', 'cafe_customer_visits', 'cafe_credit_transactions_system',
   'cafe_tables_system', 'cafe_employees', 'cafe_employee_transactions', 'cafe_ps_devices',
   'cafe_ps_sessions', 'cafe_daily_raw_materials', 'cafe_raw_materials', 'cafe_raw_materials_seeded',
-  'cafe_raw_materials_deleted',  'cafe_inventory_batches', 'cafe_inventory_batch_logs', 'cafe_batch_consumptions',
+  'cafe_raw_materials_deleted', 'cafe_inventory_batches', 'cafe_inventory_batch_logs', 'cafe_batch_consumptions',
   'cafe_auth_users', 'cafe_auth_audit_logs', 'cafe_partners', 'cafe_partner_drawings',
   'cafe_update_logs', 'cafe_shifts', 'cafe_shift_handovers', 'cafe_safe_transactions',
   'cafe_daily_shortages'
 ];
+
+// Heavy log/audit keys are deferred from automatic background push on every sale to conserve Firestore daily write units
+const DEFERRED_LOG_KEYS = new Set<string>([
+  'cafe_audit_logs',
+  'cafe_update_logs',
+  'cafe_backup_logs',
+  'cafe_communication_logs',
+  'cafe_auth_audit_logs',
+  'cafe_inventory_batch_logs',
+  'cafe_batch_consumptions'
+]);
 
 const MERGEABLE_ARRAY_KEYS = new Set<string>([
   'cafe_categories', 'cafe_products', 'cafe_customers', 'cafe_suppliers',
@@ -70,6 +92,72 @@ function getDeviceId(): string {
     safeStorage.setItem(DEVICE_ID_KEY, devId);
   }
   return devId;
+}
+
+function measureJsonBytes(val: any): number {
+  try {
+    return new Blob([JSON.stringify(val ?? null)]).size;
+  } catch {
+    try {
+      return JSON.stringify(val ?? null).length * 2;
+    } catch {
+      return 0;
+    }
+  }
+}
+
+function isQuotaError(error: any): boolean {
+  const code = String(error?.code || '').toLowerCase();
+  const msg = String(error?.message || error || '').toLowerCase();
+  return (
+    code === 'resource-exhausted' ||
+    msg.includes('resource-exhausted') ||
+    msg.includes('quota exceeded') ||
+    msg.includes('quota limit exceeded')
+  );
+}
+
+function getPtDateString(date = new Date()): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Los_Angeles',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(date);
+  } catch {
+    return date.toISOString().slice(0, 10);
+  }
+}
+
+function getNextPtMidnightMs(): number {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Los_Angeles',
+      hour12: false,
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit'
+    }).formatToParts(new Date());
+    const get = (t: string) => parseInt(parts.find(p => p.type === t)?.value || '0', 10);
+    const h = get('hour') % 24;
+    const m = get('minute');
+    const s = get('second');
+    const elapsedSecToday = h * 3600 + m * 60 + s;
+    const remainingSec = Math.max(10 * 60, (24 * 3600 - elapsedSecToday) + 5 * 60);
+    return Date.now() + remainingSec * 1000;
+  } catch {
+    return Date.now() + 12 * 60 * 60 * 1000;
+  }
+}
+
+function fastContentHash(str: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `${str.length}_${(h >>> 0).toString(36)}`;
 }
 
 function parseTimestampMs(val: any): number {
@@ -122,7 +210,7 @@ function canonicalNormalize(val: any): any {
 function canonicalStringify(val: any): string {
   try {
     return JSON.stringify(canonicalNormalize(val)) ?? 'null';
-  } catch (e) {
+  } catch {
     return String(val);
   }
 }
@@ -135,7 +223,7 @@ function loadDeletedRecordsMap(): Record<string, number> {
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       return parsed;
     }
-  } catch (e) {}
+  } catch {}
   return {};
 }
 
@@ -153,15 +241,73 @@ function pruneDeletedRecordsMap(map: Record<string, number>): Record<string, num
   return result;
 }
 
+function sanitizeArrayForFirestore(key: string, arr: any[]): any[] {
+  return arr.map((item) => {
+    if (!item || typeof item !== 'object') return item;
+    let copy = item;
+    if (key === 'cafe_invoices') {
+      if (copy.receiptImageUrl !== undefined && copy.receipt_image_url && copy.receiptImageUrl === copy.receipt_image_url) {
+        copy = { ...copy };
+        delete copy.receiptImageUrl;
+      }
+      if (typeof copy.receipt_image_url === 'string' && copy.receipt_image_url.length > MAX_SINGLE_ITEM_INLINE_IMAGE_LEN) {
+        copy = copy === item ? { ...copy } : copy;
+        copy.receipt_image_url = '';
+      }
+      if (typeof copy.receiptImageUrl === 'string' && copy.receiptImageUrl.length > MAX_SINGLE_ITEM_INLINE_IMAGE_LEN) {
+        copy = copy === item ? { ...copy } : copy;
+        delete copy.receiptImageUrl;
+      }
+    } else if (key === 'cafe_products') {
+      if (typeof copy.image === 'string' && copy.image.startsWith('data:image/') && copy.image.length > MAX_SINGLE_ITEM_INLINE_IMAGE_LEN) {
+        copy = { ...copy, image: '☕' };
+      }
+    }
+    return copy;
+  });
+}
+
+function splitArrayIntoChunks(items: any[]): any[][] {
+  const chunks: any[][] = [];
+  let currentChunk: any[] = [];
+  let currentBytes = 2; // []
+
+  for (const item of items) {
+    const itemBytes = measureJsonBytes(item) + 1;
+    if (currentChunk.length > 0 && currentBytes + itemBytes > CHUNK_TARGET_JSON_BYTES) {
+      chunks.push(currentChunk);
+      currentChunk = [item];
+      currentBytes = 2 + itemBytes;
+    } else {
+      currentChunk.push(item);
+      currentBytes += itemBytes;
+    }
+  }
+  if (currentChunk.length > 0 || chunks.length === 0) {
+    chunks.push(currentChunk);
+  }
+  return chunks;
+}
+
 class FirebaseSyncService {
   private deviceId: string = getDeviceId();
   private cafeId: string = DEFAULT_CAFE_ID;
   private status: SyncStatus = 'offline';
   private lastSyncTime: string | null = null;
+  private lastError: string | null = null;
+  private quotaPausedUntil: number = 0;
+  private retryDelayMs: number = 60000;
+  private nextRetryAt: number = 0;
   private listeners: ((state: SyncState) => void)[] = [];
   private unsubscribeSnapshot: Unsubscribe | null = null;
   private isProcessingRemoteChange: boolean = false;
+  private isTerminated: boolean = false;
+  private hasReceivedInitialSnapshot: boolean = false;
   private cloudTimestamps: Map<string, number> = new Map();
+  private cloudChunkCounts: Map<string, number> = new Map();
+  private cloudJsonSnapshots: Map<string, string> = new Map();
+  private cloudChunkJsonSnapshots: Map<string, string> = new Map();
+  private cloudChunkHashes: Map<string, string> = new Map();
   private activePushes: Map<string, Promise<void>> = new Map();
   private debounceTimers: Map<string, ReturnType<typeof setTimeout>> = new Map();
   private pendingPromises: Map<string, { promise: Promise<void>; resolvers: Array<() => void> }> = new Map();
@@ -173,62 +319,131 @@ class FirebaseSyncService {
   private init() {
     if (typeof window === 'undefined') return;
 
+    try {
+      const savedPause = parseInt(safeStorage.getItem(QUOTA_PAUSE_UNTIL_KEY) || '0', 10);
+      const savedPtDay = safeStorage.getItem(QUOTA_PAUSE_DAY_KEY) || '';
+      const currentPtDay = getPtDateString();
+      if (savedPause > Date.now() || (savedPtDay && savedPtDay === currentPtDay)) {
+        const nextReset = Math.max(savedPause, getNextPtMidnightMs());
+        this.quotaPausedUntil = nextReset;
+        safeStorage.setItem(QUOTA_PAUSE_UNTIL_KEY, String(nextReset));
+        safeStorage.setItem(QUOTA_PAUSE_DAY_KEY, currentPtDay);
+        this.lastError = 'تم استهلاك حد الكتابة اليومي المجاني في Firestore (يُعاد تفعيله تلقائياً بعد منتصف ليل بتوقيت الخادم)';
+      } else if (savedPtDay && savedPtDay !== currentPtDay) {
+        safeStorage.removeItem(QUOTA_PAUSE_UNTIL_KEY);
+        safeStorage.removeItem(QUOTA_PAUSE_DAY_KEY);
+      }
+    } catch {}
+
     this.updateCafeIdFromSettings();
 
     console.log('[FIREBASE DIAGNOSTICS] Firebase projectId:', (db.app.options as any).projectId);
-    console.log('[FIREBASE DIAGNOSTICS] Firebase app name:', db.app.name);
-    console.log('[FIREBASE DIAGNOSTICS] DEFAULT_CAFE_ID:', DEFAULT_CAFE_ID);
+    console.log('[FIREBASE DIAGNOSTICS] Firestore databaseId:', ACTIVE_FIRESTORE_DATABASE_ID);
     console.log('[FIREBASE DIAGNOSTICS] Actual cafeId:', this.cafeId);
     console.log(`[FIREBASE DIAGNOSTICS] Firestore Collection Path: cafes/${this.cafeId}/sync_store`);
 
-    this.status = navigator.onLine ? 'connected' : 'offline';
+    this.status = !navigator.onLine ? 'offline' : (this.isQuotaPaused() ? 'quota_exceeded' : 'connected');
     window.addEventListener('online', () => this.handleOnline());
     window.addEventListener('offline', () => this.handleOffline());
     window.addEventListener('focus', () => this.handleForeground());
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
         this.handleForeground();
-      } else if (document.visibilityState === 'hidden') {
+      } else if (document.visibilityState === 'hidden' && !this.isQuotaPaused() && !this.isTerminated) {
         this.flushPendingPushes().catch(() => {});
       }
     });
     window.addEventListener('pagehide', () => {
-      this.flushPendingPushes().catch(() => {});
+      if (!this.isQuotaPaused() && !this.isTerminated) this.flushPendingPushes().catch(() => {});
     });
     window.addEventListener('beforeunload', () => {
-      this.flushPendingPushes().catch(() => {});
+      if (!this.isQuotaPaused() && !this.isTerminated) this.flushPendingPushes().catch(() => {});
     });
 
-    this.startListening();
-
-    // Ensure any dirty keys left over from a previous session/crash are pushed on startup
-    if (navigator.onLine && this.hasPendingDirtyKeys()) {
-      setTimeout(() => {
-        this.syncAllLocalToCloud().catch(() => {});
-      }, 500);
+    if (!this.isQuotaPaused()) {
+      this.startListening();
     }
 
-    // Periodic safety retry for dirty keys so pending local writes never get stuck indefinitely
+    // Gentle retry timer (60s check, respects quota pause, termination & exponential backoff)
     setInterval(() => {
+      const now = Date.now();
       if (
         typeof navigator !== 'undefined' &&
         navigator.onLine &&
+        !this.isQuotaPaused() &&
+        !this.isTerminated &&
+        now >= this.nextRetryAt &&
         this.hasPendingDirtyKeys() &&
         this.activePushes.size === 0 &&
         this.debounceTimers.size === 0
       ) {
         this.syncAllLocalToCloud().catch(() => {});
       }
-    }, 12000);
+    }, 60000);
+  }
+
+  private isQuotaPaused(): boolean {
+    if (this.quotaPausedUntil > Date.now()) {
+      return true;
+    }
+    if (this.quotaPausedUntil > 0 && this.quotaPausedUntil <= Date.now()) {
+      this.quotaPausedUntil = 0;
+      safeStorage.removeItem(QUOTA_PAUSE_UNTIL_KEY);
+      safeStorage.removeItem(QUOTA_PAUSE_DAY_KEY);
+    }
+    return false;
+  }
+
+  private tripQuotaCircuitBreaker(message?: string) {
+    if (this.isTerminated) return;
+    this.isTerminated = true;
+    this.quotaPausedUntil = getNextPtMidnightMs();
+    safeStorage.setItem(QUOTA_PAUSE_UNTIL_KEY, String(this.quotaPausedUntil));
+    safeStorage.setItem(QUOTA_PAUSE_DAY_KEY, getPtDateString());
+    this.status = 'quota_exceeded';
+    this.lastError = message || 'تم بلوغ الحد اليومي لعمليات الكتابة المجانية في Firestore. يتم الحفظ محلياً بأمان وسيُعاد التفعيل تلقائياً عند تجديد الحصة.';
+
+    for (const [k, timer] of this.debounceTimers.entries()) {
+      clearTimeout(timer);
+      this.debounceTimers.delete(k);
+      this.resolvePending(k);
+    }
+    if (this.unsubscribeSnapshot) {
+      try { this.unsubscribeSnapshot(); } catch {}
+      this.unsubscribeSnapshot = null;
+    }
+    terminate(db).catch(() => {});
+    this.notifyState();
+  }
+
+  private async writeWithQuotaGuard<T>(writePromise: Promise<T>, label: string): Promise<T> {
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    try {
+      return await Promise.race([
+        writePromise,
+        new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(() => {
+            reject(new Error(`FIRESTORE_WRITE_STALLED:${label}`));
+          }, WRITE_TIMEOUT_MS);
+        })
+      ]);
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+    }
   }
 
   private handleForeground() {
     if (navigator.onLine) {
+      if (this.isQuotaPaused() || this.isTerminated) {
+        this.status = 'quota_exceeded';
+        this.notifyState();
+        return;
+      }
       this.status = 'connected';
       if (!this.unsubscribeSnapshot) {
         this.startListening();
       }
-      if (this.hasPendingDirtyKeys()) {
+      if (this.hasPendingDirtyKeys() && Date.now() >= this.nextRetryAt) {
         this.syncAllLocalToCloud().catch(() => {});
       }
       this.notifyState();
@@ -240,6 +455,11 @@ class FirebaseSyncService {
   }
 
   private handleOnline() {
+    if (this.isQuotaPaused() || this.isTerminated) {
+      this.status = 'quota_exceeded';
+      this.notifyState();
+      return;
+    }
     this.status = 'connected';
     this.notifyState();
     if (!this.unsubscribeSnapshot) {
@@ -280,20 +500,39 @@ class FirebaseSyncService {
   }
 
   public getState(): SyncState {
+    const quotaExceeded = this.isQuotaPaused();
     return {
-      status: this.status,
+      status: quotaExceeded ? 'quota_exceeded' : this.status,
       lastSyncTime: this.lastSyncTime,
       deviceId: this.deviceId,
       cafeId: this.cafeId,
+      databaseId: ACTIVE_FIRESTORE_DATABASE_ID,
       isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
       syncedKeysCount: ALL_SYNC_KEYS.length,
-      pendingDirtyCount: this.getPendingDirtyCount()
+      cloudKeysCount: this.cloudTimestamps.size,
+      pendingDirtyCount: this.getPendingDirtyCount(),
+      lastError: this.lastError,
+      quotaExceeded
     };
   }
 
   private notifyState() {
     const state = this.getState();
     this.listeners.forEach(cb => cb(state));
+  }
+
+  /**
+   * Mark restored/imported keys as dirty and updated so they push cleanly to Firestore
+   */
+  public markKeysDirtyForUpload(keys: string[], timestamp = Date.now()): void {
+    for (const key of keys) {
+      if (!key) continue;
+      if (safeStorage.getItem(key) !== null) {
+        safeStorage.setItem(`${META_UPDATED_PREFIX}${key}`, String(timestamp));
+        safeStorage.setItem(`${DIRTY_PREFIX}${key}`, String(timestamp));
+      }
+    }
+    this.notifyState();
   }
 
   /**
@@ -343,7 +582,7 @@ class FirebaseSyncService {
       const itemTs = getItemTimestamp(item);
       const delTs = deletedMap[`${key}::${id}`] || 0;
       if (delTs > 0 && delTs >= itemTs) {
-        continue; // Deleted more recently than last edit
+        continue;
       }
       const existing = byId.get(id);
       if (!existing || itemTs >= existing.ts) {
@@ -360,7 +599,6 @@ class FirebaseSyncService {
       const itemTs = getItemTimestamp(item);
       const delTs = deletedMap[`${key}::${id}`] || 0;
       if (delTs > 0 && delTs >= itemTs) {
-        // Ensure local copy is also removed if tombstone is newer
         byId.delete(id);
         continue;
       }
@@ -369,11 +607,9 @@ class FirebaseSyncService {
       if (!existing) {
         byId.set(id, { item, ts: itemTs, source: 'remote' });
       } else {
-        // Both local and remote have this ID: pick fresher record
         if (itemTs > existing.ts) {
           byId.set(id, { item, ts: itemTs, source: 'remote' });
         } else if (itemTs === existing.ts) {
-          // Equal item timestamps: if local has dirty unpushed edits, keep local; otherwise take remote when remoteUpdatedAt >= localUpdatedAt
           if (!localIsDirty && remoteUpdatedAt >= localUpdatedAt) {
             byId.set(id, { item, ts: itemTs, source: 'remote' });
           }
@@ -425,12 +661,68 @@ class FirebaseSyncService {
     return { merged, changedLocal, needsPushBack };
   }
 
+  private resolveSnapshotDocData(
+    key: string,
+    allDocsById: Map<string, any>
+  ): { ready: boolean; data: any; updatedAt: number; deviceId?: string } {
+    const manifest = allDocsById.get(key);
+    if (!manifest) {
+      return { ready: false, data: undefined, updatedAt: 0 };
+    }
+
+    if (manifest.chunked === true && typeof manifest.chunkCount === 'number' && manifest.chunkCount > 0) {
+      const assembled: any[] = [];
+      const expectedHashes: string[] | null = Array.isArray(manifest.chunkHashes) ? manifest.chunkHashes : null;
+      for (let i = 0; i < manifest.chunkCount; i++) {
+        const chunkId = `${key}__chunk_${i}`;
+        const chunkDoc = allDocsById.get(chunkId);
+        if (!chunkDoc || !Array.isArray(chunkDoc.data)) {
+          return { ready: false, data: undefined, updatedAt: manifest.updatedAt || 0 };
+        }
+        if (expectedHashes) {
+          if (chunkDoc.chunkHash !== expectedHashes[i]) {
+            return { ready: false, data: undefined, updatedAt: manifest.updatedAt || 0 };
+          }
+        } else if (manifest.batchId && chunkDoc.batchId !== manifest.batchId) {
+          return { ready: false, data: undefined, updatedAt: manifest.updatedAt || 0 };
+        }
+        try {
+          const chunkJson = JSON.stringify(chunkDoc.data);
+          this.cloudChunkJsonSnapshots.set(chunkId, chunkJson);
+          this.cloudChunkHashes.set(chunkId, chunkDoc.chunkHash || fastContentHash(chunkJson));
+        } catch {}
+        assembled.push(...chunkDoc.data);
+      }
+      this.cloudChunkCounts.set(key, manifest.chunkCount);
+      return {
+        ready: true,
+        data: assembled,
+        updatedAt: manifest.updatedAt || 0,
+        deviceId: manifest.deviceId
+      };
+    }
+
+    this.cloudChunkCounts.set(key, 0);
+    return {
+      ready: true,
+      data: manifest.data,
+      updatedAt: manifest.updatedAt || 0,
+      deviceId: manifest.deviceId
+    };
+  }
+
   /**
    * Listen to real-time changes from Firestore for this cafe
    */
   public startListening() {
+    if (this.isQuotaPaused() || this.isTerminated) {
+      this.status = 'quota_exceeded';
+      this.notifyState();
+      return;
+    }
+
     if (this.unsubscribeSnapshot) {
-      this.unsubscribeSnapshot();
+      return; // Listener is already active; avoid recreating target IDs
     }
 
     ensureFirebaseAuth().catch(() => {});
@@ -439,58 +731,84 @@ class FirebaseSyncService {
     const storePath = `cafes/${this.cafeId}/sync_store`;
     const projectId = (db.app.options as any)?.projectId || 'cafe-eldeeb-pos';
 
-    console.log('CASHIER LISTENER', projectId, this.cafeId, storePath);
+    console.log('CASHIER LISTENER', projectId, ACTIVE_FIRESTORE_DATABASE_ID, this.cafeId, storePath);
     const storeRef = collection(db, 'cafes', this.cafeId, 'sync_store');
 
     this.unsubscribeSnapshot = onSnapshot(
       storeRef,
       (snapshot) => {
-        this.status = 'syncing';
+        this.status = this.isQuotaPaused() ? 'quota_exceeded' : 'syncing';
         this.notifyState();
 
         let updatedAny = false;
         const updatedKeys: string[] = [];
 
+        const allDocsById = new Map<string, any>();
+        snapshot.docs.forEach(d => {
+          allDocsById.set(d.id, d.data());
+        });
+
+        // Track every key currently stored in Firestore
+        allDocsById.forEach((docData, docId) => {
+          if (docData && docData.key && !docId.includes('__chunk_')) {
+            this.cloudTimestamps.set(docData.key, docData.updatedAt || 0);
+          }
+        });
+
         const changes = snapshot.docChanges().filter(c => c.type !== 'removed');
+        const changedKeys = new Set<string>();
+        changes.forEach(change => {
+          const d = change.doc.data();
+          if (d?.key && !change.doc.id.includes('__chunk_')) {
+            changedKeys.add(d.key);
+          } else if (d?.parentKey) {
+            changedKeys.add(d.parentKey);
+          }
+        });
 
-        // 1. Process tombstones FIRST so deleted records are respected during collection merges
-        const deletedChange = changes.find(c => c.doc.data()?.key === DELETED_RECORDS_KEY);
-        if (deletedChange) {
-          const delDocData = deletedChange.doc.data();
-          const remoteDel = delDocData?.data;
-          const remoteDelUpdatedAt = delDocData?.updatedAt || 0;
-          this.cloudTimestamps.set(DELETED_RECORDS_KEY, remoteDelUpdatedAt);
+        // 1. Process tombstones FIRST
+        if (changedKeys.has(DELETED_RECORDS_KEY)) {
+          const resolvedDel = this.resolveSnapshotDocData(DELETED_RECORDS_KEY, allDocsById);
+          if (resolvedDel.ready) {
+            const remoteDel = resolvedDel.data;
+            const remoteDelUpdatedAt = resolvedDel.updatedAt;
+            this.cloudTimestamps.set(DELETED_RECORDS_KEY, remoteDelUpdatedAt);
+            try {
+              this.cloudJsonSnapshots.set(DELETED_RECORDS_KEY, JSON.stringify(remoteDel));
+            } catch {}
 
-          if (remoteDel && typeof remoteDel === 'object' && !Array.isArray(remoteDel)) {
-            const localDel = loadDeletedRecordsMap();
-            const mergedDel: Record<string, number> = { ...localDel };
-            let localNeedsUpdate = false;
-            let remoteNeedsUpdate = false;
+            if (remoteDel && typeof remoteDel === 'object' && !Array.isArray(remoteDel)) {
+              const localDel = loadDeletedRecordsMap();
+              const mergedDel: Record<string, number> = { ...localDel };
+              let localNeedsUpdate = false;
+              let remoteNeedsUpdate = false;
 
-            for (const [k, ts] of Object.entries(remoteDel)) {
-              const numTs = typeof ts === 'number' ? ts : 0;
-              if (!mergedDel[k] || numTs > mergedDel[k]) {
-                mergedDel[k] = numTs;
-                localNeedsUpdate = true;
+              for (const [k, ts] of Object.entries(remoteDel)) {
+                const numTs = typeof ts === 'number' ? ts : 0;
+                if (!mergedDel[k] || numTs > mergedDel[k]) {
+                  mergedDel[k] = numTs;
+                  localNeedsUpdate = true;
+                }
               }
-            }
-            for (const [k, ts] of Object.entries(localDel)) {
-              const remTs = typeof (remoteDel as any)[k] === 'number' ? (remoteDel as any)[k] : 0;
-              if (ts > remTs) {
-                remoteNeedsUpdate = true;
+              for (const [k, ts] of Object.entries(localDel)) {
+                const remTs = typeof (remoteDel as any)[k] === 'number' ? (remoteDel as any)[k] : 0;
+                if (ts > remTs) {
+                  remoteNeedsUpdate = true;
+                }
               }
-            }
 
-            const prunedDel = pruneDeletedRecordsMap(mergedDel);
-            if (localNeedsUpdate) {
-              safeStorage.setItem(DELETED_RECORDS_KEY, JSON.stringify(prunedDel));
-              safeStorage.setItem(`${META_UPDATED_PREFIX}${DELETED_RECORDS_KEY}`, String(Math.max(
-                parseInt(safeStorage.getItem(`${META_UPDATED_PREFIX}${DELETED_RECORDS_KEY}`) || '0', 10),
-                remoteDelUpdatedAt
-              )));
-            }
-            if (remoteNeedsUpdate && navigator.onLine) {
-              this.pushKeyToCloud(DELETED_RECORDS_KEY, prunedDel).catch(() => {});
+              const prunedDel = pruneDeletedRecordsMap(mergedDel);
+              if (localNeedsUpdate) {
+                safeStorage.setItem(DELETED_RECORDS_KEY, JSON.stringify(prunedDel));
+                safeStorage.setItem(`${META_UPDATED_PREFIX}${DELETED_RECORDS_KEY}`, String(Math.max(
+                  parseInt(safeStorage.getItem(`${META_UPDATED_PREFIX}${DELETED_RECORDS_KEY}`) || '0', 10),
+                  remoteDelUpdatedAt
+                )));
+              }
+              const localDelIsDirty = Boolean(safeStorage.getItem(`${DIRTY_PREFIX}${DELETED_RECORDS_KEY}`));
+              if (remoteNeedsUpdate && localDelIsDirty && navigator.onLine && !this.isQuotaPaused() && !this.isTerminated) {
+                this.pushKeyToCloud(DELETED_RECORDS_KEY, prunedDel).catch(() => {});
+              }
             }
           }
         }
@@ -498,17 +816,20 @@ class FirebaseSyncService {
         const currentDeletedMap = loadDeletedRecordsMap();
 
         // 2. Process all other collection/document changes
-        changes.forEach((change) => {
-          const docSnap = change.doc;
-          const docData = docSnap.data();
-          if (!docData || !docData.key) return;
-
-          const key = docData.key;
+        changedKeys.forEach((key) => {
           if (key === DELETED_RECORDS_KEY) return;
 
-          const remoteData = docData.data;
-          const remoteUpdatedAt = docData.updatedAt || 0;
+          const resolved = this.resolveSnapshotDocData(key, allDocsById);
+          if (!resolved.ready) {
+            return;
+          }
+
+          const remoteData = resolved.data;
+          const remoteUpdatedAt = resolved.updatedAt;
           this.cloudTimestamps.set(key, remoteUpdatedAt);
+          try {
+            this.cloudJsonSnapshots.set(key, JSON.stringify(remoteData));
+          } catch {}
 
           const localMetaKey = `${META_UPDATED_PREFIX}${key}`;
           const localUpdatedAt = parseInt(safeStorage.getItem(localMetaKey) || '0', 10);
@@ -516,12 +837,11 @@ class FirebaseSyncService {
           const localVal = safeStorage.getItem(key);
 
           // Ignore our own echoed writes when local state is clean and up to date
-          if (docData.deviceId === this.deviceId && !localIsDirty && remoteUpdatedAt >= localUpdatedAt) {
+          if (resolved.deviceId === this.deviceId && !localIsDirty && remoteUpdatedAt >= localUpdatedAt) {
             safeStorage.setItem(localMetaKey, String(remoteUpdatedAt));
             return;
           }
 
-          // Special safe merge for all ID-based array collections (products, customers, invoices, etc.)
           if (MERGEABLE_ARRAY_KEYS.has(key) && Array.isArray(remoteData)) {
             let localArr: any[] = [];
             let hasValidLocalArr = false;
@@ -532,11 +852,10 @@ class FirebaseSyncService {
                   localArr = parsed;
                   hasValidLocalArr = true;
                 }
-              } catch (e) {}
+              } catch {}
             }
 
             if (!hasValidLocalArr) {
-              // Local copy missing or empty -> accept remote (minus deleted tombstones)
               const filteredRemote = remoteData.filter(item => {
                 if (!item || typeof item !== 'object' || !item.id) return true;
                 const delTs = currentDeletedMap[`${key}::${item.id}`] || 0;
@@ -581,13 +900,15 @@ class FirebaseSyncService {
               safeStorage.setItem(localMetaKey, String(remoteUpdatedAt));
             }
 
-            if ((needsPushBack || localIsDirty) && navigator.onLine) {
+            if (localIsDirty && navigator.onLine && !this.isQuotaPaused() && !this.isTerminated) {
               this.pushKeyToCloud(key, merged).catch(() => {});
+            } else if (localIsDirty && !needsPushBack && !changedLocal) {
+              safeStorage.removeItem(`${DIRTY_PREFIX}${key}`);
             }
             return;
           }
 
-          // Non-array or object keys (e.g. cafe_settings, flags)
+          // Non-array or object keys
           const shouldAcceptRemote =
             !localIsDirty && (
               remoteUpdatedAt > localUpdatedAt ||
@@ -602,7 +923,7 @@ class FirebaseSyncService {
               if (key === 'cafe_settings') {
                 const existingLocalStr = safeStorage.getItem('cafe_settings');
                 let existingLocal: any = null;
-                try { existingLocal = existingLocalStr ? JSON.parse(existingLocalStr) : null; } catch (e) {}
+                try { existingLocal = existingLocalStr ? JSON.parse(existingLocalStr) : null; } catch {}
 
                 const isLocallyComplete = Boolean(
                   (existingLocal && (existingLocal.is_setup_completed === true || (existingLocal.cafe_name && existingLocal.cafe_name.trim().length > 0))) ||
@@ -616,8 +937,7 @@ class FirebaseSyncService {
 
                 if (isLocallyComplete) {
                   safeStorage.setItem('cafe_setup_completed', 'true');
-                  if (!isRemoteComplete) {
-                    console.warn('[FirebaseSync] Guarded local complete cafe_settings from incomplete remote snapshot');
+                  if (!isRemoteComplete && !this.isQuotaPaused()) {
                     const repairedLocal = {
                       ...(existingLocal || {}),
                       is_setup_completed: true
@@ -645,20 +965,22 @@ class FirebaseSyncService {
             } finally {
               this.isProcessingRemoteChange = false;
             }
-          } else if ((localIsDirty || localUpdatedAt > remoteUpdatedAt) && localVal) {
+          } else if (localIsDirty && localVal && !this.isQuotaPaused() && !this.isTerminated) {
             try {
               const parsed = JSON.parse(localVal);
               this.pushKeyToCloud(key, parsed).catch(() => {});
-            } catch (e) {}
+            } catch {}
           }
         });
+
+        this.hasReceivedInitialSnapshot = true;
 
         this.lastSyncTime = new Date().toLocaleTimeString('ar-EG', {
           hour: '2-digit',
           minute: '2-digit',
           second: '2-digit'
         });
-        this.status = navigator.onLine ? 'connected' : 'offline';
+        this.status = this.isQuotaPaused() ? 'quota_exceeded' : (navigator.onLine ? 'connected' : 'offline');
         this.notifyState();
 
         if (updatedAny && typeof window !== 'undefined') {
@@ -668,6 +990,17 @@ class FirebaseSyncService {
         }
       },
       (error: any) => {
+        if (isQuotaError(error)) {
+          this.tripQuotaCircuitBreaker();
+          return;
+        }
+        if (String(error?.message || '').includes('Target ID already exists')) {
+          console.warn('[Firestore Sync] Duplicate listener target detected, keeping local state.');
+          this.unsubscribeSnapshot = null;
+          this.status = navigator.onLine ? 'connected' : 'offline';
+          this.notifyState();
+          return;
+        }
         const isNetworkErr = error?.code === 'unavailable' || error?.message?.includes('offline') || error?.message?.includes('network-request-failed');
         if (isNetworkErr) {
           console.warn('[Firestore Sync] Network unavailable or offline, maintaining offline sync state.');
@@ -675,6 +1008,7 @@ class FirebaseSyncService {
         } else {
           console.error('Firestore sync error:', error);
           handleFirestoreError(error, OperationType.LIST, `cafes/${this.cafeId}/sync_store`);
+          this.lastError = error?.message || String(error);
           this.status = 'error';
         }
         this.notifyState();
@@ -684,19 +1018,41 @@ class FirebaseSyncService {
 
   /**
    * Queue a debounced/coalesced push for a key.
-   * Marks the key dirty immediately in persistent storage and only clears the dirty flag after setDoc succeeds.
+   * Skips redundant writes if the data matches the last known cloud snapshot, and skips deferred logs during routine sales.
    */
-  public pushKeyToCloud(key: string, _data: any): Promise<void> {
+  public pushKeyToCloud(key: string, data: any): Promise<void> {
     if (this.isProcessingRemoteChange) {
       return Promise.resolve();
     }
+
+    // Fast equality check against what is already in Firestore to prevent unnecessary write units
+    try {
+      const sanitized = Array.isArray(data) ? sanitizeArrayForFirestore(key, data) : data;
+      const serialized = JSON.stringify(sanitized);
+      const knownCloud = this.cloudJsonSnapshots.get(key);
+      if (knownCloud && knownCloud === serialized) {
+        safeStorage.removeItem(`${DIRTY_PREFIX}${key}`);
+        return Promise.resolve();
+      }
+    } catch {}
 
     const now = Date.now();
     safeStorage.setItem(`${META_UPDATED_PREFIX}${key}`, String(now));
     safeStorage.setItem(`${DIRTY_PREFIX}${key}`, String(now));
     this.notifyState();
 
-    // Clear existing debounce timer for this key so rapid mutations coalesce into one clean push of the latest state
+    // If quota is exhausted or SDK terminated, keep dirty flag locally and do NOT schedule Firestore writes
+    if (this.isQuotaPaused() || this.isTerminated) {
+      this.status = 'quota_exceeded';
+      this.notifyState();
+      return Promise.resolve();
+    }
+
+    // Do not immediately fire Firestore writes for bulky low-priority log tables on every POS sale
+    if (DEFERRED_LOG_KEYS.has(key)) {
+      return Promise.resolve();
+    }
+
     const existingTimer = this.debounceTimers.get(key);
     if (existingTimer) {
       clearTimeout(existingTimer);
@@ -725,6 +1081,7 @@ class FirebaseSyncService {
    * Immediately execute all pending debounced writes without waiting for the debounce window
    */
   public async flushPendingPushes(): Promise<void> {
+    if (this.isQuotaPaused() || this.isTerminated) return;
     const keysToFlush = Array.from(this.debounceTimers.keys());
     const promises: Promise<void>[] = [];
 
@@ -741,7 +1098,6 @@ class FirebaseSyncService {
       this.executePushFromStorage(key);
     }
 
-    // Also include any active in-flight pushes
     for (const p of this.activePushes.values()) {
       promises.push(p);
     }
@@ -760,6 +1116,13 @@ class FirebaseSyncService {
   }
 
   private async executePushFromStorage(key: string): Promise<void> {
+    if (this.isQuotaPaused() || this.isTerminated) {
+      this.status = 'quota_exceeded';
+      this.notifyState();
+      this.resolvePending(key);
+      return;
+    }
+
     const cafeId = DEFAULT_CAFE_ID;
     this.cafeId = cafeId;
     const docPath = `cafes/${cafeId}/sync_store/${key}`;
@@ -768,7 +1131,7 @@ class FirebaseSyncService {
     if (existingPush) {
       try {
         await existingPush;
-      } catch (e) {}
+      } catch {}
     }
 
     let pushResolver: () => void = () => {};
@@ -787,100 +1150,43 @@ class FirebaseSyncService {
         return;
       }
 
-      // Always read the LATEST persisted value from safeStorage right before pushing
       const dirtyStampAtStart = safeStorage.getItem(`${DIRTY_PREFIX}${key}`) || String(Date.now());
       const rawStored = safeStorage.getItem(key);
       let latestData: any = null;
       if (rawStored !== null) {
         try {
           latestData = JSON.parse(rawStored);
-        } catch (e) {
+        } catch {
           latestData = rawStored;
         }
       }
-
-      this.status = 'syncing';
-      this.notifyState();
 
       let sanitizedData: any = null;
       if (latestData !== undefined && latestData !== null) {
         try {
           sanitizedData = JSON.parse(JSON.stringify(latestData));
-        } catch (e) {
+        } catch {
           sanitizedData = latestData;
         }
       }
 
-      let payloadSizeBytes = 0;
+      if (Array.isArray(sanitizedData)) {
+        sanitizedData = sanitizeArrayForFirestore(key, sanitizedData);
+      }
+
+      // Skip write if sanitized content matches what Firestore already holds
+      let serializedPayload = '';
       try {
-        payloadSizeBytes = new Blob([JSON.stringify(sanitizedData || {})]).size;
-      } catch (e) {
-        payloadSizeBytes = 0;
-      }
-
-      if (payloadSizeBytes > FIRESTORE_SAFE_LIMIT_BYTES) {
-        console.warn(`[SYNC WARNING] Payload for ${key} is ${payloadSizeBytes} bytes, near Firestore 1 MiB limit. Compacting bulky base64 blobs...`);
-        if (key === 'cafe_invoices' && Array.isArray(sanitizedData)) {
-          // 1. Remove duplicate receiptImageUrl aliases if identical to receipt_image_url
-          let compact = sanitizedData.map((inv: any) => {
-            if (!inv || typeof inv !== 'object') return inv;
-            if (inv.receiptImageUrl !== undefined && inv.receipt_image_url && inv.receiptImageUrl === inv.receipt_image_url) {
-              const copy = { ...inv };
-              delete copy.receiptImageUrl;
-              return copy;
-            }
-            return inv;
-          });
-
-          const measure = (d: any) => {
-            try { return new Blob([JSON.stringify(d || {})]).size; } catch { return 0; }
-          };
-          payloadSizeBytes = measure(compact);
-
-          // 2. If still over Firestore limit, strip inline data:image/ blobs from oldest non-OPEN/non-DRAFT invoices
-          if (payloadSizeBytes > FIRESTORE_SAFE_LIMIT_BYTES) {
-            const indexed = compact.map((inv: any, idx: number) => ({
-              idx,
-              inv,
-              isOpenOrDraft: ['OPEN', 'DRAFT'].includes(String(inv?.invoice_status || '').toUpperCase().trim()),
-              ts: getItemTimestamp(inv),
-              hasBigImg: (typeof inv?.receipt_image_url === 'string' && inv.receipt_image_url.startsWith('data:image/') && inv.receipt_image_url.length > 10000) ||
-                         (typeof inv?.receiptImageUrl === 'string' && inv.receiptImageUrl.startsWith('data:image/') && inv.receiptImageUrl.length > 10000)
-            }));
-            // Strip oldest closed invoices first, preserving OPEN/DRAFT invoices
-            const candidates = indexed
-              .filter(e => !e.isOpenOrDraft && e.hasBigImg)
-              .sort((a, b) => a.ts - b.ts);
-            for (const c of candidates) {
-              if (payloadSizeBytes <= FIRESTORE_SAFE_LIMIT_BYTES) break;
-              const copy = { ...compact[c.idx] };
-              if (typeof copy.receipt_image_url === 'string' && copy.receipt_image_url.startsWith('data:image/')) {
-                copy.receipt_image_url = '';
-              }
-              if (typeof copy.receiptImageUrl === 'string' && copy.receiptImageUrl.startsWith('data:image/')) {
-                delete copy.receiptImageUrl;
-              }
-              compact[c.idx] = copy;
-              payloadSizeBytes = measure(compact);
-            }
-
-            // 3. If still over Firestore limit (e.g. huge invoice count), strip verbose timeline arrays on oldest closed invoices while always keeping OPEN/DRAFT intact
-            if (payloadSizeBytes > FIRESTORE_SAFE_LIMIT_BYTES) {
-              const timelineCandidates = indexed
-                .filter(e => !e.isOpenOrDraft && Array.isArray(compact[e.idx]?.timeline) && compact[e.idx].timeline.length > 0)
-                .sort((a, b) => a.ts - b.ts);
-              for (const c of timelineCandidates) {
-                if (payloadSizeBytes <= FIRESTORE_SAFE_LIMIT_BYTES) break;
-                const copy = { ...compact[c.idx] };
-                delete copy.timeline;
-                compact[c.idx] = copy;
-                payloadSizeBytes = measure(compact);
-              }
-            }
-          }
-          sanitizedData = compact;
+        serializedPayload = JSON.stringify(sanitizedData);
+        if (this.cloudJsonSnapshots.get(key) === serializedPayload) {
+          safeStorage.removeItem(`${DIRTY_PREFIX}${key}`);
+          this.resolvePending(key);
+          return;
         }
-      }
+      } catch {}
+
+      this.status = 'syncing';
+      this.notifyState();
 
       const writeTimestamp = Math.max(
         parseInt(safeStorage.getItem(`${META_UPDATED_PREFIX}${key}`) || '0', 10),
@@ -888,26 +1194,114 @@ class FirebaseSyncService {
       );
       safeStorage.setItem(`${META_UPDATED_PREFIX}${key}`, String(writeTimestamp));
 
+      const payloadSizeBytes = measureJsonBytes(sanitizedData);
       const docRef = doc(db, 'cafes', cafeId, 'sync_store', key);
-      const payload = {
-        key,
-        data: sanitizedData,
-        updatedAt: writeTimestamp,
-        deviceId: this.deviceId,
-        cafeId
-      };
 
-      await setDoc(docRef, payload);
+      if (Array.isArray(sanitizedData) && payloadSizeBytes > CHUNK_THRESHOLD_JSON_BYTES) {
+        const chunks = splitArrayIntoChunks(sanitizedData);
+        const batchId = `${writeTimestamp}_${Math.random().toString(36).substring(2, 7)}`;
+        const chunkHashes: string[] = [];
+        const chunkWrites: Promise<void>[] = [];
+        const pendingChunkMeta: Array<{ chunkId: string; chunkJson: string; chunkHash: string }> = [];
 
-      // Mark cloud timestamp ONLY AFTER setDoc succeeds
+        chunks.forEach((chunkArr, idx) => {
+          const chunkId = `${key}__chunk_${idx}`;
+          const chunkJson = JSON.stringify(chunkArr);
+          const chunkHash = fastContentHash(chunkJson);
+          chunkHashes.push(chunkHash);
+
+          const unchangedOnCloud =
+            this.cloudChunkJsonSnapshots.get(chunkId) === chunkJson &&
+            this.cloudChunkHashes.get(chunkId) === chunkHash;
+
+          if (!unchangedOnCloud) {
+            pendingChunkMeta.push({ chunkId, chunkJson, chunkHash });
+            const chunkRef = doc(db, 'cafes', cafeId, 'sync_store', chunkId);
+            chunkWrites.push(
+              setDoc(chunkRef, {
+                parentKey: key,
+                chunkIndex: idx,
+                chunkCount: chunks.length,
+                chunkHash,
+                batchId,
+                data: chunkArr,
+                updatedAt: writeTimestamp,
+                deviceId: this.deviceId,
+                cafeId
+              })
+            );
+          }
+        });
+
+        if (chunkWrites.length > 0) {
+          await this.writeWithQuotaGuard(Promise.all(chunkWrites), `${key}__chunks`);
+          for (const m of pendingChunkMeta) {
+            this.cloudChunkJsonSnapshots.set(m.chunkId, m.chunkJson);
+            this.cloudChunkHashes.set(m.chunkId, m.chunkHash);
+          }
+        }
+
+        await this.writeWithQuotaGuard(
+          setDoc(docRef, {
+            key,
+            chunked: true,
+            chunkCount: chunks.length,
+            chunkHashes,
+            batchId,
+            itemCount: sanitizedData.length,
+            data: null,
+            updatedAt: writeTimestamp,
+            deviceId: this.deviceId,
+            cafeId
+          }),
+          `${key}__manifest`
+        );
+
+        const prevChunkCount = this.cloudChunkCounts.get(key) || 0;
+        if (prevChunkCount > chunks.length) {
+          for (let i = chunks.length; i < prevChunkCount; i++) {
+            const oldChunkId = `${key}__chunk_${i}`;
+            this.cloudChunkJsonSnapshots.delete(oldChunkId);
+            this.cloudChunkHashes.delete(oldChunkId);
+            deleteDoc(doc(db, 'cafes', cafeId, 'sync_store', oldChunkId)).catch(() => {});
+          }
+        }
+        this.cloudChunkCounts.set(key, chunks.length);
+      } else {
+        await this.writeWithQuotaGuard(
+          setDoc(docRef, {
+            key,
+            chunked: false,
+            data: sanitizedData,
+            updatedAt: writeTimestamp,
+            deviceId: this.deviceId,
+            cafeId
+          }),
+          key
+        );
+
+        const prevChunkCount = this.cloudChunkCounts.get(key) || 0;
+        if (prevChunkCount > 0) {
+          for (let i = 0; i < prevChunkCount; i++) {
+            deleteDoc(doc(db, 'cafes', cafeId, 'sync_store', `${key}__chunk_${i}`)).catch(() => {});
+          }
+          this.cloudChunkCounts.set(key, 0);
+        }
+      }
+
+      // Mark cloud timestamp and cache hash ONLY AFTER setDoc succeeds
       this.cloudTimestamps.set(key, writeTimestamp);
+      if (serializedPayload) {
+        this.cloudJsonSnapshots.set(key, serializedPayload);
+      }
+      this.lastError = null;
+      this.retryDelayMs = 60000;
+      this.nextRetryAt = 0;
 
-      // Clear dirty flag only if no newer local write occurred while setDoc was in flight
       const currentDirtyStamp = safeStorage.getItem(`${DIRTY_PREFIX}${key}`);
       if (!currentDirtyStamp || currentDirtyStamp === dirtyStampAtStart) {
         safeStorage.removeItem(`${DIRTY_PREFIX}${key}`);
-      } else if (!this.debounceTimers.has(key)) {
-        // Newer write occurred during in-flight setDoc; schedule a follow-up push
+      } else if (!this.debounceTimers.has(key) && !this.isQuotaPaused()) {
         const followUpTimer = setTimeout(() => {
           this.debounceTimers.delete(key);
           this.executePushFromStorage(key);
@@ -923,10 +1317,17 @@ class FirebaseSyncService {
       this.status = navigator.onLine ? 'connected' : 'offline';
       this.resolvePending(key);
     } catch (error: any) {
+      if (isQuotaError(error) || String(error?.message || '').startsWith('FIRESTORE_WRITE_STALLED:')) {
+        this.tripQuotaCircuitBreaker();
+        this.resolvePending(key);
+        return;
+      }
       console.error(`=== PUSH WRITE FAILED [${key}] ===`, docPath, error?.code, error?.message);
       handleFirestoreError(error, OperationType.WRITE, docPath);
+      this.lastError = `${key}: ${error?.message || error?.code || 'Sync write failed'}`;
       this.status = 'error';
-      // Dirty flag intentionally kept so syncAllLocalToCloud retries automatically
+      this.nextRetryAt = Date.now() + this.retryDelayMs;
+      this.retryDelayMs = Math.min(this.retryDelayMs * 2, 10 * 60 * 1000);
       this.resolvePending(key);
     } finally {
       this.activePushes.delete(key);
@@ -936,12 +1337,13 @@ class FirebaseSyncService {
   }
 
   /**
-   * Push local keys that are dirty (failed/offline) OR strictly newer than cloud data
+   * Push local keys that are dirty (failed/offline), strictly newer than cloud data, OR missing from cloud
    */
-  public async syncAllLocalToCloud(): Promise<void> {
-    if (!navigator.onLine) return;
+  public async syncAllLocalToCloud(options?: { includeLogs?: boolean; pushMissing?: boolean }): Promise<void> {
+    if (!navigator.onLine || this.isQuotaPaused() || this.isTerminated) return;
 
     await this.flushPendingPushes();
+    if (this.isQuotaPaused() || this.isTerminated) return;
 
     this.status = 'syncing';
     this.notifyState();
@@ -950,23 +1352,34 @@ class FirebaseSyncService {
 
     try {
       for (const key of ALL_SYNC_KEYS) {
+        if (this.isQuotaPaused() || this.isTerminated) break;
+        if (!options?.includeLogs && DEFERRED_LOG_KEYS.has(key)) continue;
+
         const val = safeStorage.getItem(key);
         const isDirty = Boolean(safeStorage.getItem(`${DIRTY_PREFIX}${key}`));
         const localUpdatedAt = parseInt(safeStorage.getItem(`${META_UPDATED_PREFIX}${key}`) || '0', 10);
         const remoteUpdatedAt = this.cloudTimestamps.get(key) || 0;
+        const missingInCloud = Boolean(options?.pushMissing) && this.hasReceivedInitialSnapshot && !this.cloudTimestamps.has(key) && val !== '[]' && val !== '{}';
 
-        if (val !== null && (isDirty || localUpdatedAt > remoteUpdatedAt)) {
+        if (val !== null && (isDirty || (localUpdatedAt > 0 && localUpdatedAt > remoteUpdatedAt) || missingInCloud)) {
           await this.executePushFromStorage(key);
         }
       }
-      this.lastSyncTime = new Date().toLocaleTimeString('ar-EG', {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit'
-      });
-      this.status = navigator.onLine ? 'connected' : 'offline';
-    } catch (e) {
+      if (!this.isQuotaPaused()) {
+        this.lastSyncTime = new Date().toLocaleTimeString('ar-EG', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit'
+        });
+        this.status = this.lastError ? 'error' : (navigator.onLine ? 'connected' : 'offline');
+      }
+    } catch (e: any) {
+      if (isQuotaError(e)) {
+        this.tripQuotaCircuitBreaker();
+        return;
+      }
       console.error('Error syncing local keys to cloud:', e);
+      this.lastError = e?.message || String(e);
       this.status = 'error';
     } finally {
       this.notifyState();
@@ -974,23 +1387,50 @@ class FirebaseSyncService {
   }
 
   /**
-   * Force push all local keys regardless of timestamp comparison
+   * Manual full sync: resets quota cooldown if user retries manually and pushes core changed keys
    */
   public async forcePushAllKeys(): Promise<number> {
+    this.quotaPausedUntil = 0;
+    safeStorage.removeItem(QUOTA_PAUSE_UNTIL_KEY);
+    safeStorage.removeItem(QUOTA_PAUSE_DAY_KEY);
+    if (this.isTerminated) {
+      if (typeof window !== 'undefined') {
+        window.location.reload();
+      }
+      return 0;
+    }
+    this.retryDelayMs = 60000;
+    this.nextRetryAt = 0;
+    this.lastError = null;
+
     await this.flushPendingPushes();
+    this.status = 'syncing';
+    this.notifyState();
+
     let pushedCount = 0;
+    const now = Date.now();
     for (const key of ALL_SYNC_KEYS) {
+      if (this.isQuotaPaused()) break;
+      if (DEFERRED_LOG_KEYS.has(key)) continue;
+
       const val = safeStorage.getItem(key);
-      if (val !== null) {
+      if (val !== null && val !== '[]' && val !== '{}') {
         try {
-          safeStorage.setItem(`${DIRTY_PREFIX}${key}`, String(Date.now()));
+          safeStorage.setItem(`${META_UPDATED_PREFIX}${key}`, String(now));
+          safeStorage.setItem(`${DIRTY_PREFIX}${key}`, String(now));
           await this.executePushFromStorage(key);
-          pushedCount++;
+          if (!this.isQuotaPaused() && !this.lastError) {
+            pushedCount++;
+          }
         } catch (e) {
           console.error(`Failed force push for key ${key}:`, e);
         }
       }
     }
+    this.status = this.isQuotaPaused()
+      ? 'quota_exceeded'
+      : (this.lastError ? 'error' : (navigator.onLine ? 'connected' : 'offline'));
+    this.notifyState();
     return pushedCount;
   }
 
@@ -998,11 +1438,10 @@ class FirebaseSyncService {
    * Restart Firestore listener explicitly
    */
   public restartFirestoreListener(): void {
-    if (this.unsubscribeSnapshot) {
-      this.unsubscribeSnapshot();
-      this.unsubscribeSnapshot = null;
+    if (this.isTerminated || this.isQuotaPaused()) return;
+    if (!this.unsubscribeSnapshot) {
+      this.startListening();
     }
-    this.startListening();
   }
 }
 

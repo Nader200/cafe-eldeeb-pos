@@ -56,6 +56,7 @@ console.log("Project ID المستخدم:", firebaseConfig.projectId);
 console.log("Firebase App Name:", app.name);
 
 const databaseId = (firebaseAppletConfig as any).firestoreDatabaseId || firebaseConfig.firestoreDatabaseId;
+export const ACTIVE_FIRESTORE_DATABASE_ID = databaseId || '(default)';
 
 // Clean up old firestore_ keys from localStorage if present to prevent QuotaExceededError
 if (typeof window !== 'undefined' && window.localStorage) {

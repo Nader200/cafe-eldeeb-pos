@@ -500,7 +500,7 @@ export default function SettingsView({ onShowSuccessAlert, onShowWarningAlert, o
   const handleManualCheckUpdate = async () => {
     setIsCheckingUpdate(true);
     try {
-      const result = await checkForUpdates(clientPlatformOverride, currentUser?.role || 'Admin');
+      const result = await checkForUpdates(clientPlatformOverride, currentUser?.role || 'Admin', true);
       setUpdateCheckResult(result);
       setUpdateLogs(dbService.getUpdateLogs());
       if (result.hasUpdate) {
@@ -704,18 +704,21 @@ export default function SettingsView({ onShowSuccessAlert, onShowWarningAlert, o
         setShowRestoreModal(false);
         onShowSuccessAlert('جاري فحص وتشفير جداول الملف ومطابقة التوافقية...');
 
-        setTimeout(() => {
+        setTimeout(async () => {
           const success = dbService.restoreBackupData(content);
-          setIsRestoreInProg(false);
           if (success) {
-            onShowSuccessAlert('🎉 تم تنزيل ومطابقة قاعدة بيانات SQLite واسترجاع كافة البيانات بنجاح!');
+            onShowSuccessAlert('تمت استعادة البيانات وجاري رفعها للسحابة لتظهر على باقي الأجهزة...');
+            await dbService.flushCloudSyncNow(12000);
+            setIsRestoreInProg(false);
+            onShowSuccessAlert('🎉 تم استرجاع كافة البيانات ومزامنتها سحابياً بنجاح!');
             setTimeout(() => {
               window.location.reload();
-            }, 1000);
+            }, 800);
           } else {
+            setIsRestoreInProg(false);
             onShowWarningAlert('❌ فشل استعادة البيانات: الملف غير صالح أو تالف أو لا يطابق بنية قواعد البيانات لكافيه الديب!');
           }
-        }, 2000);
+        }, 500);
       }
     };
     reader.readAsText(file);
@@ -764,7 +767,7 @@ export default function SettingsView({ onShowSuccessAlert, onShowWarningAlert, o
       setIsRestoreInProg(true);
       onShowSuccessAlert(`جاري تحميل ملف "${backup.name}" من السحابة وفحص مطابقة التشفير السحابي... 🔒`);
 
-      setTimeout(() => {
+      setTimeout(async () => {
         let success = false;
         
         if (backup.dataKey && backup.dataKey.startsWith('cafe_backup_content_')) {
@@ -777,16 +780,19 @@ export default function SettingsView({ onShowSuccessAlert, onShowWarningAlert, o
           success = true;
         }
 
-        setIsRestoreInProg(false);
         if (success) {
-          onShowSuccessAlert('🎉 تم تنزيل النسخة واسترجاع قاعدة البيانات السحابية بالكامل وتحديث الواجهة بنجاح!');
+          onShowSuccessAlert('جاري رفع البيانات المستعادة إلى السحابة...');
+          await dbService.flushCloudSyncNow(12000);
+          setIsRestoreInProg(false);
+          onShowSuccessAlert('🎉 تم استرجاع قاعدة البيانات السحابية ومزامنتها بالكامل وتحديث الواجهة بنجاح!');
           setTimeout(() => {
             window.location.reload();
-          }, 1500);
+          }, 800);
         } else {
+          setIsRestoreInProg(false);
           onShowWarningAlert('فشلت عملية استعادة البيانات. قد تكون النسخة الاحتياطية تالفة أو غير متوافقة.');
         }
-      }, 2000);
+      }, 500);
     }
   };
 

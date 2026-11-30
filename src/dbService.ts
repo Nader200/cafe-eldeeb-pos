@@ -305,7 +305,7 @@ const syncOpenInvoicesVaultState = (allInvoices: Invoice[], allItems?: InvoiceIt
 };
 
 let isReconcilingVault = false;
-const reconcileOpenInvoicesWithVault = (): void => {
+const reconcileOpenInvoicesWithVault = (pushToCloud = true): void => {
   if (isReconcilingVault || isResettingDatabase) return;
   isReconcilingVault = true;
   try {
@@ -400,15 +400,19 @@ const reconcileOpenInvoicesWithVault = (): void => {
     if (mainChanged) {
       const updatedMain = Array.from(mainById.values());
       localStorage.setItem('cafe_invoices', JSON.stringify(updatedMain));
-      try { firebaseSyncService.pushKeyToCloud('cafe_invoices', updatedMain); } catch {}
+      if (pushToCloud) {
+        try { firebaseSyncService.pushKeyToCloud('cafe_invoices', updatedMain); } catch {}
+      }
     }
     if (itemsChanged) {
       localStorage.setItem('cafe_invoice_items', JSON.stringify(nextItems));
-      try { firebaseSyncService.pushKeyToCloud('cafe_invoice_items', nextItems); } catch {}
+      if (pushToCloud) {
+        try { firebaseSyncService.pushKeyToCloud('cafe_invoice_items', nextItems); } catch {}
+      }
     }
     if (vaultChanged || mainChanged || itemsChanged) {
       const latestInvoices = mainChanged ? Array.from(mainById.values()) : mainInvoices;
-      syncOpenInvoicesVaultState(latestInvoices, nextItems, vaultChanged);
+      syncOpenInvoicesVaultState(latestInvoices, nextItems, pushToCloud && vaultChanged);
     }
   } finally {
     isReconcilingVault = false;
@@ -1010,7 +1014,9 @@ export const dbService = {
   getAuthUsers: (): AuthUser[] => {
     let users = getLocal<AuthUser[]>(KEYS.AUTH_USERS, []);
     if (!users || users.length === 0) {
-      setLocal(KEYS.AUTH_USERS, defaultAuthUsers);
+      if (isDatabaseLoadedFromServer) {
+        setLocal(KEYS.AUTH_USERS, defaultAuthUsers);
+      }
       return defaultAuthUsers;
     }
     let updated = false;
@@ -1020,7 +1026,7 @@ export const dbService = {
         updated = true;
       }
     });
-    if (updated) {
+    if (updated && isDatabaseLoadedFromServer) {
       setLocal(KEYS.AUTH_USERS, users);
     }
     return users;
@@ -1105,14 +1111,14 @@ export const dbService = {
   loadFromServer: async (): Promise<boolean> => {
     await restoreVaultFromIDBIfNeeded();
     if (typeof window !== 'undefined' && Capacitor.isNativePlatform()) {
-      reconcileOpenInvoicesWithVault();
+      reconcileOpenInvoicesWithVault(false);
       isDatabaseLoadedFromServer = true;
       return true;
     }
     try {
       const res = await fetch('/api/db');
       if (!res.ok) {
-        reconcileOpenInvoicesWithVault();
+        reconcileOpenInvoicesWithVault(false);
         isDatabaseLoadedFromServer = true;
         return false;
       }
@@ -1140,17 +1146,17 @@ export const dbService = {
             }
           }
         });
-        reconcileOpenInvoicesWithVault();
+        reconcileOpenInvoicesWithVault(false);
         isDatabaseLoadedFromServer = true;
         return true;
       } else {
-        reconcileOpenInvoicesWithVault();
+        reconcileOpenInvoicesWithVault(false);
         isDatabaseLoadedFromServer = true;
         return false;
       }
     } catch (e: any) {
       console.warn('Server database load notice:', e?.message || e);
-      reconcileOpenInvoicesWithVault();
+      reconcileOpenInvoicesWithVault(false);
       isDatabaseLoadedFromServer = true;
       return false;
     }
@@ -4748,8 +4754,10 @@ export const dbService = {
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
-    list.push(newDrawer);
-    setLocal(KEYS.CASH_DRAWERS, list);
+    if (isDatabaseLoadedFromServer) {
+      list.push(newDrawer);
+      setLocal(KEYS.CASH_DRAWERS, list);
+    }
     return newDrawer;
   },
   openCashDrawer: (openingBalance: number): CashDrawer => {
@@ -6831,7 +6839,9 @@ export const dbService = {
         console.warn('Backup missing core products or settings keys');
       }
 
-      // Restore all keys to localStorage
+      // Restore all keys to localStorage and mark them dirty so Firestore receives the full restored database
+      const restoreTs = Date.now();
+      const restoredKeys: string[] = [];
       isResettingDatabase = true;
       try {
         Object.entries(rawDataObj).forEach(([k, val]) => {
@@ -6841,6 +6851,7 @@ export const dbService = {
             } else {
               localStorage.setItem(k, String(val));
             }
+            restoredKeys.push(k);
           }
         });
       } finally {
@@ -6849,6 +6860,19 @@ export const dbService = {
 
       reconcileOpenInvoicesWithVault();
       syncOpenInvoicesVaultState(getLocal<Invoice[]>(KEYS.INVOICES, []), getLocal<InvoiceItem[]>(KEYS.INVOICE_ITEMS, []), true);
+
+      // Mark all restored keys (plus open vaults) dirty so firebaseSyncService pushes them to Firestore
+      try {
+        firebaseSyncService.markKeysDirtyForUpload(
+          Array.from(new Set([...restoredKeys, ...Object.values(KEYS)])),
+          restoreTs
+        );
+        firebaseSyncService.syncAllLocalToCloud().catch((err) => {
+          console.error('Error pushing restored backup to Firestore:', err);
+        });
+      } catch (cloudErr) {
+        console.error('Error marking restored keys dirty:', cloudErr);
+      }
 
       // Force sync to server database
       try {
@@ -6861,6 +6885,17 @@ export const dbService = {
     } catch (e) {
       console.error('Error during restoration:', e);
       return false;
+    }
+  },
+
+  flushCloudSyncNow: async (timeoutMs = 12000): Promise<void> => {
+    try {
+      await Promise.race([
+        firebaseSyncService.syncAllLocalToCloud(),
+        new Promise<void>((resolve) => setTimeout(resolve, timeoutMs))
+      ]);
+    } catch (e) {
+      console.error('Error flushing cloud sync:', e);
     }
   },
 
@@ -7215,7 +7250,9 @@ export const dbService = {
           status: 'FREE'
         });
       }
-      setLocal(KEYS.TABLES, list);
+      try {
+        localStorage.setItem(KEYS.TABLES, JSON.stringify(list));
+      } catch {}
     }
     return list;
   },
@@ -7734,7 +7771,9 @@ export const dbService = {
       return b;
     });
     if (modified) {
-      setLocal(KEYS.INVENTORY_BATCHES, sanitized);
+      try {
+        localStorage.setItem(KEYS.INVENTORY_BATCHES, JSON.stringify(sanitized));
+      } catch {}
     }
     return sanitized;
   },
