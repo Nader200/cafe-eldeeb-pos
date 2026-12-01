@@ -681,6 +681,10 @@ export const clearDatabase = (preserveSettings = true): void => {
       localStorage.removeItem(k);
     }
   });
+  localStorage.removeItem('cafe_shifts');
+  localStorage.removeItem('cafe_safe_transactions');
+  localStorage.removeItem(OPEN_VAULT_KEY);
+  localStorage.removeItem(OPEN_ITEMS_VAULT_KEY);
 
   // Clear any potential leftover browser storage keys to be fully thorough
   for (let i = localStorage.length - 1; i >= 0; i--) {
