@@ -570,6 +570,8 @@ export interface EmployeeTransaction {
   created_at: string;
   expense_id?: string; // Linked expense ID if deducted from cash drawer
   products?: { product_id: string; product_name_ar: string; quantity: number; selling_price: number; cost_price: number }[];
+  check_in_time?: string;
+  check_out_time?: string;
 }
 
 export interface PSDevice {

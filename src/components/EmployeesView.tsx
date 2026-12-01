@@ -75,6 +75,8 @@ export default function EmployeesView({ onShowSuccessAlert, onShowWarningAlert }
   const [txAmount, setTxAmount] = useState<number>(100);
   const [txNotes, setTxNotes] = useState<string>('');
   const [txDate, setTxDate] = useState<string>(() => getLocalDateStr());
+  const [txCheckInTime, setTxCheckInTime] = useState<string>('09:00 ص');
+  const [txCheckOutTime, setTxCheckOutTime] = useState<string>('05:00 م');
   const [deductFromDrawer, setDeductFromDrawer] = useState<boolean>(true);
 
   // Daily Settlement Modal State
@@ -370,6 +372,8 @@ export default function EmployeesView({ onShowSuccessAlert, onShowWarningAlert }
     setTxAmount(type === 'ENTITLEMENT' && selectedEmp ? selectedEmp.daily_wage : (type === 'ABSENCE' ? 0 : 100));
     setTxNotes('');
     setTxDate(getLocalDateStr());
+    setTxCheckInTime('09:00 ص');
+    setTxCheckOutTime('05:00 م');
     setDeductFromDrawer(type === 'WAGE_PAYMENT' || type === 'LOAN');
     setShowTxModal(true);
   };
@@ -380,8 +384,8 @@ export default function EmployeesView({ onShowSuccessAlert, onShowWarningAlert }
       onShowWarningAlert('يرجى اختيار الموظف!');
       return;
     }
-    if (txAmount <= 0) {
-      onShowWarningAlert('يرجى إدخال قيمة صحيحة أكبر من الصفر!');
+    if (txAmount < 0) {
+      onShowWarningAlert('يرجى إدخال قيمة مالية صحيحة!');
       return;
     }
 
@@ -417,7 +421,11 @@ export default function EmployeesView({ onShowSuccessAlert, onShowWarningAlert }
       notes: txNotes.trim() || getDefaultNotes(txType, selectedEmp.daily_wage),
       date: effectiveDate,
       created_at: new Date().toISOString(),
-      ...(linkedExpenseId ? { expense_id: linkedExpenseId } : {})
+      ...(linkedExpenseId ? { expense_id: linkedExpenseId } : {}),
+      ...(txType === 'ENTITLEMENT' ? {
+        check_in_time: txCheckInTime.trim() || '09:00 ص',
+        check_out_time: txCheckOutTime.trim() || '05:00 م'
+      } : {})
     };
 
     dbService.addEmployeeTransaction(txData);
@@ -1111,7 +1119,14 @@ export default function EmployeesView({ onShowSuccessAlert, onShowWarningAlert }
                           </span>
                         )}
                       </td>
-                      <td className="py-3.5 px-4 text-gray-400 text-[11px] max-w-xs truncate" title={t.notes}>{t.notes}</td>
+                      <td className="py-3.5 px-4 text-gray-400 text-[11px] max-w-xs" title={t.notes}>
+                        <div>{t.notes}</div>
+                        {t.check_in_time && (
+                          <div className="text-[10px] text-emerald-400 font-mono mt-0.5">
+                            🕒 حضور: {t.check_in_time} {t.check_out_time ? `• انصراف: ${t.check_out_time}` : ''}
+                          </div>
+                        )}
+                      </td>
                       <td className={`py-3.5 px-4 font-mono font-bold text-center ${
                         t.type === 'ENTITLEMENT' ? 'text-emerald-400' : (t.type === 'ABSENCE' ? 'text-gray-500' : 'text-red-400')
                       }`}>
@@ -1610,6 +1625,31 @@ export default function EmployeesView({ onShowSuccessAlert, onShowWarningAlert }
                   className="w-full bg-luxury-bg border border-gray-800 text-white rounded-xl py-2 px-3 text-xs text-center font-mono font-black text-gold-500"
                 />
               </div>
+
+              {txType === 'ENTITLEMENT' && (
+                <div className="grid grid-cols-2 gap-3 bg-black/40 p-3 rounded-2xl border border-gray-900">
+                  <div>
+                    <label className="text-[10px] text-gray-400 font-bold block mb-1">ساعة الحضور ⏰</label>
+                    <input
+                      type="text"
+                      value={txCheckInTime}
+                      onChange={(e) => setTxCheckInTime(e.target.value)}
+                      placeholder="09:00 ص"
+                      className="w-full bg-luxury-bg border border-gray-800 text-white rounded-xl py-2 px-3 text-xs text-center font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-gray-400 font-bold block mb-1">ساعة الانصراف ⏰</label>
+                    <input
+                      type="text"
+                      value={txCheckOutTime}
+                      onChange={(e) => setTxCheckOutTime(e.target.value)}
+                      placeholder="05:00 م"
+                      className="w-full bg-luxury-bg border border-gray-800 text-white rounded-xl py-2 px-3 text-xs text-center font-mono"
+                    />
+                  </div>
+                </div>
+              )}
 
               <div>
                 <label className="text-[11px] text-gray-400 font-bold block mb-1">تاريخ يوم العمل / الحركة</label>
@@ -2490,7 +2530,14 @@ export default function EmployeesView({ onShowSuccessAlert, onShowWarningAlert }
                             {t.type === 'CUSTOM_DEDUCTION' && <span className="px-2 py-0.5 rounded bg-rose-950 text-rose-400 border border-rose-900 text-[9px] font-bold">خصم آخر (-)</span>}
                             {t.type === 'ABSENCE' && <span className="px-2 py-0.5 rounded bg-red-950 text-red-400 border border-red-900 text-[9px] font-bold">❌ غياب</span>}
                           </td>
-                          <td className="py-2.5 px-3 text-[11px] text-gray-300">{t.notes}</td>
+                          <td className="py-2.5 px-3 text-[11px] text-gray-300">
+                            <div>{t.notes}</div>
+                            {t.check_in_time && (
+                              <div className="text-[10px] text-emerald-400 font-mono mt-0.5">
+                                🕒 حضور: {t.check_in_time} {t.check_out_time ? `• انصراف: ${t.check_out_time}` : ''}
+                              </div>
+                            )}
+                          </td>
                           <td className={`py-2.5 px-3 font-mono font-bold text-center whitespace-nowrap ${t.type === 'ENTITLEMENT' ? 'text-emerald-400' : (t.type === 'ABSENCE' ? 'text-gray-500' : 'text-red-400')}`}>
                             {t.type === 'ENTITLEMENT' ? `+${t.amount}` : (t.type === 'ABSENCE' ? '0' : `-${t.amount}`)} ج.م
                           </td>
