@@ -367,7 +367,7 @@ export default function EmployeesView({ onShowSuccessAlert, onShowWarningAlert }
     const selectedEmp = dbService.getEmployees().find(e => e.id === empId);
     setTxEmployeeId(empId);
     setTxType(type);
-    setTxAmount(type === 'ENTITLEMENT' && selectedEmp ? selectedEmp.daily_wage : 100);
+    setTxAmount(type === 'ENTITLEMENT' && selectedEmp ? selectedEmp.daily_wage : (type === 'ABSENCE' ? 0 : 100));
     setTxNotes('');
     setTxDate(getLocalDateStr());
     setDeductFromDrawer(type === 'WAGE_PAYMENT' || type === 'LOAN');
@@ -580,16 +580,17 @@ export default function EmployeesView({ onShowSuccessAlert, onShowWarningAlert }
       case 'CUSTOM_DEDUCTION': return 'خصم تأخير / عقوبة إدارية';
       case 'WAGE_PAYMENT': return 'صرف راتب يومية نقدية';
       case 'CONSUMPTION': return 'استهلاك منتجات من الكافيه';
+      case 'ABSENCE': return 'تسجيل غياب عن العمل';
       default: return '';
     }
   };
 
   // Helper calculation per employee
   const employeeStats = useMemo(() => {
-    const map: Record<string, { entitlements: number; loans: number; drinks: number; custom: number; paid: number; balance: number }> = {};
+    const map: Record<string, { entitlements: number; loans: number; drinks: number; custom: number; paid: number; absenceDays: number; balance: number }> = {};
     
     employees.forEach(emp => {
-      map[emp.id] = { entitlements: 0, loans: 0, drinks: 0, custom: 0, paid: 0, balance: 0 };
+      map[emp.id] = { entitlements: 0, loans: 0, drinks: 0, custom: 0, paid: 0, absenceDays: 0, balance: 0 };
     });
 
     transactions.forEach(t => {
@@ -606,6 +607,11 @@ export default function EmployeesView({ onShowSuccessAlert, onShowWarningAlert }
         map[t.employee_id].paid += t.amount;
       } else if (t.type === 'CONSUMPTION') {
         map[t.employee_id].drinks += t.amount;
+      } else if (t.type === 'ABSENCE') {
+        map[t.employee_id].absenceDays += 1;
+        if (t.amount > 0) {
+          map[t.employee_id].custom += t.amount;
+        }
       }
     });
 
@@ -893,6 +899,13 @@ export default function EmployeesView({ onShowSuccessAlert, onShowWarningAlert }
                         </div>
                       </div>
 
+                      {stats.absenceDays > 0 && (
+                        <div className="mb-3 flex items-center justify-between bg-red-950/25 border border-red-900/40 rounded-xl px-3 py-1.5 text-[10px] text-red-400 font-bold">
+                          <span>❌ عدد أيام الغياب المسجلة:</span>
+                          <span className="font-mono font-black text-white">{stats.absenceDays} أيام</span>
+                        </div>
+                      )}
+
                       {/* Ledger Summary inside employee card (click to view full statement) */}
                       <button
                         type="button"
@@ -950,6 +963,13 @@ export default function EmployeesView({ onShowSuccessAlert, onShowWarningAlert }
                           className="px-2 py-1 bg-green-950/30 border border-green-900/40 text-green-400 hover:text-white hover:bg-green-900 rounded-lg text-[9px] font-bold cursor-pointer transition-all"
                         >
                           + حضور يوم
+                        </button>
+                        <button
+                          onClick={() => handleOpenTxModal(emp.id, 'ABSENCE')}
+                          className="px-2 py-1 bg-red-950/40 border border-red-900/50 text-red-400 hover:text-white hover:bg-red-900/60 rounded-lg text-[9px] font-bold cursor-pointer transition-all"
+                          title="تسجيل يوم غياب"
+                        >
+                          ❌ غياب
                         </button>
                         <button
                           onClick={() => handleOpenTxModal(emp.id, 'LOAN')}
@@ -1029,6 +1049,7 @@ export default function EmployeesView({ onShowSuccessAlert, onShowWarningAlert }
                 <option value="DRINK_DEDUCTION">خصم مشروب (-)</option>
                 <option value="CONSUMPTION">استهلاك منتجات (-)</option>
                 <option value="CUSTOM_DEDUCTION">جزاء / خصم آخر (-)</option>
+                <option value="ABSENCE">تسجيل غياب (❌)</option>
               </select>
             </div>
           </div>
@@ -1084,12 +1105,17 @@ export default function EmployeesView({ onShowSuccessAlert, onShowWarningAlert }
                             استهلاك منتجات
                           </span>
                         )}
+                        {t.type === 'ABSENCE' && (
+                          <span className="px-2 py-0.5 rounded-md bg-red-950 border border-red-900/60 text-red-400 text-[9px] font-bold">
+                            ❌ غياب عن العمل
+                          </span>
+                        )}
                       </td>
                       <td className="py-3.5 px-4 text-gray-400 text-[11px] max-w-xs truncate" title={t.notes}>{t.notes}</td>
                       <td className={`py-3.5 px-4 font-mono font-bold text-center ${
-                        t.type === 'ENTITLEMENT' ? 'text-emerald-400' : 'text-red-400'
+                        t.type === 'ENTITLEMENT' ? 'text-emerald-400' : (t.type === 'ABSENCE' ? 'text-gray-500' : 'text-red-400')
                       }`}>
-                        {t.type === 'ENTITLEMENT' ? `+${t.amount}` : `-${t.amount}`} ج.م
+                        {t.type === 'ENTITLEMENT' ? `+${t.amount}` : (t.type === 'ABSENCE' ? '0' : `-${t.amount}`)} ج.م
                       </td>
                       <td className="py-3.5 px-4 text-left">
                         <button
@@ -1542,7 +1568,8 @@ export default function EmployeesView({ onShowSuccessAlert, onShowWarningAlert }
                     { id: 'WAGE_PAYMENT', label: 'صرف كاش (-)' },
                     { id: 'LOAN', label: 'سلفة نقدية (-)' },
                     { id: 'DRINK_DEDUCTION', label: 'خصم مشروب (-)' },
-                    { id: 'CUSTOM_DEDUCTION', label: 'جزاء وعقوبة (-)' }
+                    { id: 'CUSTOM_DEDUCTION', label: 'جزاء وعقوبة (-)' },
+                    { id: 'ABSENCE', label: 'تسجيل غياب (❌)' }
                   ].map(item => (
                     <button
                       key={item.id}
@@ -1553,6 +1580,8 @@ export default function EmployeesView({ onShowSuccessAlert, onShowWarningAlert }
                         if (nextType === 'ENTITLEMENT' && txEmployeeId) {
                           const empObj = employees.find(emp => emp.id === txEmployeeId);
                           if (empObj) setTxAmount(empObj.daily_wage);
+                        } else if (nextType === 'ABSENCE') {
+                          setTxAmount(0);
                         }
                         // Default drawer setting based on transaction type
                         setDeductFromDrawer(nextType === 'WAGE_PAYMENT' || nextType === 'LOAN');
@@ -2459,10 +2488,11 @@ export default function EmployeesView({ onShowSuccessAlert, onShowWarningAlert }
                             {t.type === 'DRINK_DEDUCTION' && <span className="px-2 py-0.5 rounded bg-amber-950 text-amber-400 border border-amber-900 text-[9px] font-bold">خصم مشروب (-)</span>}
                             {t.type === 'CONSUMPTION' && <span className="px-2 py-0.5 rounded bg-purple-950 text-purple-400 border border-purple-900 text-[9px] font-bold">استهلاك (-)</span>}
                             {t.type === 'CUSTOM_DEDUCTION' && <span className="px-2 py-0.5 rounded bg-rose-950 text-rose-400 border border-rose-900 text-[9px] font-bold">خصم آخر (-)</span>}
+                            {t.type === 'ABSENCE' && <span className="px-2 py-0.5 rounded bg-red-950 text-red-400 border border-red-900 text-[9px] font-bold">❌ غياب</span>}
                           </td>
                           <td className="py-2.5 px-3 text-[11px] text-gray-300">{t.notes}</td>
-                          <td className={`py-2.5 px-3 font-mono font-bold text-center whitespace-nowrap ${t.type === 'ENTITLEMENT' ? 'text-emerald-400' : 'text-red-400'}`}>
-                            {t.type === 'ENTITLEMENT' ? `+${t.amount}` : `-${t.amount}`} ج.م
+                          <td className={`py-2.5 px-3 font-mono font-bold text-center whitespace-nowrap ${t.type === 'ENTITLEMENT' ? 'text-emerald-400' : (t.type === 'ABSENCE' ? 'text-gray-500' : 'text-red-400')}`}>
+                            {t.type === 'ENTITLEMENT' ? `+${t.amount}` : (t.type === 'ABSENCE' ? '0' : `-${t.amount}`)} ج.م
                           </td>
                           <td className="py-2.5 px-3 text-left whitespace-nowrap">
                             <button

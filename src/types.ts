@@ -563,7 +563,7 @@ export interface EmployeeTransaction {
   id: string;
   employee_id: string;
   employee_name: string;
-  type: 'LOAN' | 'DRINK_DEDUCTION' | 'CUSTOM_DEDUCTION' | 'WAGE_PAYMENT' | 'ENTITLEMENT' | 'CONSUMPTION';
+  type: 'LOAN' | 'DRINK_DEDUCTION' | 'CUSTOM_DEDUCTION' | 'WAGE_PAYMENT' | 'ENTITLEMENT' | 'CONSUMPTION' | 'ABSENCE';
   amount: number;
   notes: string;
   date: string; // YYYY-MM-DD
