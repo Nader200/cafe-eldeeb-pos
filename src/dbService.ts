@@ -7397,6 +7397,8 @@ export const dbService = {
     setLocal(KEYS.INVENTORY_TRANSACTIONS, []);
     setLocal(KEYS.EMPLOYEE_TRANSACTIONS, []);
     setLocal(KEYS.PS_SESSIONS, []);
+    setLocal(KEYS.SHIFTS, []);
+    setLocal(KEYS.SAFE_TRANSACTIONS, []);
 
     // 3. Reset Cash Drawer Balance to 0 by clearing history and starting a clean active drawer
     const todayStr = new Date().toISOString().split('T')[0];
@@ -7411,6 +7413,12 @@ export const dbService = {
       updated_at: new Date().toISOString(),
     };
     setLocal(KEYS.CASH_DRAWERS, [newDrawer]);
+
+    // 4. Force cloud sync service to clear local cached hash snapshots so fresh clean state pushes immediately
+    try {
+      (firebaseSyncService as any).cloudJsonSnapshots?.clear?.();
+      (firebaseSyncService as any).cloudTimestamps?.clear?.();
+    } catch {}
   },
 
   getEmployees: (): Employee[] => {
