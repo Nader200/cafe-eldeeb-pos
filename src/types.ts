@@ -832,3 +832,19 @@ export interface DailyShortage {
   updated_at: string;
 }
 
+export interface DailyFinancialReport {
+  business_date: string;
+  total_sales: number;
+  cash_sales: number;
+  credit_sales: number;
+  total_expenses: number;
+  expenses_breakdown: { category: string; notes: string; amount: number }[];
+  total_wages: number;
+  wages_breakdown: { employee_name: string; type: string; notes: string; amount: number }[];
+  rent_amount: number;
+  rent_breakdown: { notes: string; amount: number }[];
+  gamia_amount: number;
+  gamia_breakdown: { notes: string; amount: number }[];
+  total_remaining: number;
+}
+

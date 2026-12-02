@@ -63,7 +63,8 @@ import {
   ShortageTargetAccount,
   ShortageSettlement,
   DailyShortage,
-  VodafoneCashBreakdownItem
+  VodafoneCashBreakdownItem,
+  DailyFinancialReport
 } from './types';
 import { sanitizePaymentMethod } from './utils/paymentUtils';
 import { playOrderReadySound } from './lib/audioService';
@@ -6709,6 +6710,110 @@ export const dbService = {
     }
 
     return newClose;
+  },
+
+  generateDailyFinancialReport: (dateStr?: string): DailyFinancialReport => {
+    const targetDate = dateStr || new Date().toISOString().split('T')[0];
+
+    const invoices = dbService.getInvoices().filter(i => {
+      const invDay = (i.invoice_date || i.created_at || '').split('T')[0];
+      return invDay === targetDate && i.invoice_status !== 'CANCELLED';
+    });
+    let totalSales = 0;
+    let cashSales = 0;
+    let creditSales = 0;
+    invoices.forEach(inv => {
+      totalSales += inv.total || 0;
+      if (inv.payment_type === 'CREDIT') {
+        creditSales += inv.total || 0;
+      } else {
+        cashSales += inv.total || 0;
+      }
+    });
+
+    const expenses = dbService.getExpenses().filter(e => e.expense_date === targetDate);
+    let totalExpenses = 0;
+    const expenses_breakdown: { category: string; notes: string; amount: number }[] = [];
+    expenses.forEach(e => {
+      totalExpenses += e.amount || 0;
+      expenses_breakdown.push({
+        category: e.expense_category || 'عام',
+        notes: e.notes || e.description || 'مصروف يومي',
+        amount: e.amount || 0
+      });
+    });
+
+    const employeeTxs = dbService.getEmployeeTransactions().filter(t => (t.date || '').split('T')[0] === targetDate);
+    const employees = dbService.getEmployees();
+    let totalWages = 0;
+    const wages_breakdown: { employee_name: string; type: string; notes: string; amount: number }[] = [];
+    employeeTxs.forEach(t => {
+      const emp = employees.find(e => e.id === t.employee_id);
+      totalWages += t.amount || 0;
+      const typeLabel = t.type === 'WAGE_PAYMENT' ? 'مرتب' : t.type === 'LOAN' ? 'سلفة' : t.type === 'ENTITLEMENT' ? 'استحقاق' : t.type === 'ABSENCE' ? 'غياب' : 'تسوية يومية';
+      wages_breakdown.push({
+        employee_name: emp?.name || 'موظف',
+        type: typeLabel,
+        notes: t.notes || '',
+        amount: t.amount || 0
+      });
+    });
+
+    const safeTxs = dbService.getSafeTransactions();
+    const rentTxs = safeTxs.filter(t => t.safe_type === 'RENT_BOX' && (t.date || '').split('T')[0] === targetDate);
+    let rentAmount = 0;
+    const rent_breakdown: { notes: string; amount: number }[] = [];
+    rentTxs.forEach(t => {
+      rentAmount += t.amount || 0;
+      rent_breakdown.push({
+        notes: t.notes || 'مخصص إيجار',
+        amount: t.amount || 0
+      });
+    });
+    if (rentAmount === 0) {
+      const rentBal = dbService.getSafeBalance('RENT_BOX');
+      if (rentBal > 0) {
+        rentAmount = rentBal;
+        rent_breakdown.push({ notes: 'رصيد قسم الإيجار الحالي', amount: rentBal });
+      }
+    }
+
+    const gamiaTxs = safeTxs.filter(t => t.safe_type === 'GAMIA_BOX' && (t.date || '').split('T')[0] === targetDate);
+    let gamiaAmount = 0;
+    const gamia_breakdown: { notes: string; amount: number }[] = [];
+    gamiaTxs.forEach(t => {
+      gamiaAmount += t.amount || 0;
+      gamia_breakdown.push({
+        notes: t.notes || 'حصة الجمعية',
+        amount: t.amount || 0
+      });
+    });
+    if (gamiaAmount === 0) {
+      const gamiaBal = dbService.getSafeBalance('GAMIA_BOX');
+      if (gamiaBal > 0) {
+        gamiaAmount = gamiaBal;
+        gamia_breakdown.push({ notes: 'رصيد قسم الجمعية الحالي', amount: gamiaBal });
+      }
+    }
+
+    const totalDeductions = totalExpenses + totalWages + rentAmount + gamiaAmount;
+    const totalRemaining = Math.round((totalSales - totalDeductions) * 100) / 100;
+
+    return {
+      business_date: targetDate,
+      total_sales: Math.round(totalSales * 100) / 100,
+      cash_sales: Math.round(cashSales * 100) / 100,
+      credit_sales: Math.round(creditSales * 100) / 100,
+      total_expenses: Math.round(totalExpenses * 100) / 100,
+      expenses_breakdown,
+      total_wages: Math.round(totalWages * 100) / 100,
+      wages_breakdown,
+      rent_amount: Math.round(rentAmount * 100) / 100,
+      rent_breakdown,
+      gamia_amount: Math.round(gamiaAmount * 100) / 100,
+      gamia_breakdown,
+      total_remaining: totalRemaining
+    };
   },
 
   // --- App Settings ---
