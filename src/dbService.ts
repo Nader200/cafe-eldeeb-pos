@@ -3552,6 +3552,35 @@ export const dbService = {
     return invoices[invIdx];
   },
 
+  cancelShiftInvoices: (operatorName = 'أدمن النظام'): number => {
+    const activeShift = dbService.getActiveShift();
+    const todayStr = new Date().toISOString().split('T')[0];
+    const rawStartTime = activeShift ? new Date(activeShift.created_at).getTime() : new Date(todayStr).getTime();
+    const resetStartTime = activeShift?.last_reset_at ? new Date(activeShift.last_reset_at).getTime() : 0;
+    const shiftStart = Math.max(rawStartTime, resetStartTime);
+
+    const invoices = dbService.getInvoices(true);
+    let cancelledCount = 0;
+
+    invoices.forEach(inv => {
+      if (!inv || inv.invoice_status === 'CANCELLED') return;
+      const invTime = new Date(inv.invoice_date || inv.created_at || 0).getTime();
+      if (invTime >= shiftStart) {
+        dbService.cancelInvoice(inv.id, operatorName);
+        cancelledCount++;
+      }
+    });
+
+    if (cancelledCount > 0 && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('shift_updated'));
+      window.dispatchEvent(new CustomEvent('cafe_db_synced_remote'));
+      window.dispatchEvent(new CustomEvent('inventory_updated'));
+      window.dispatchEvent(new CustomEvent('open_invoices_updated'));
+    }
+
+    return cancelledCount;
+  },
+
   // --- Enterprise Invoice Status, Merge, Split & Timeline ---
   addInvoiceTimelineEvent: (invoiceId: string, status: string, operator: string, notes?: string): void => {
     const invoices = getLocal<Invoice[]>(KEYS.INVOICES, []);

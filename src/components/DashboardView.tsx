@@ -955,8 +955,30 @@ export default function DashboardView({
               <p className="text-[10px] text-gray-400 font-medium">حصر تفصيلي للكميات والوحدات المباعة والمسلمة للعملاء</p>
             </div>
           </div>
-          <div className="px-3 py-1 bg-black/60 border border-gold-500/30 rounded-xl text-gold-400 text-xs font-black font-mono">
-            إجمالي الوحدات: {shiftProductSales.reduce((sum, item) => sum + item.count, 0)} قطعة
+          <div className="flex items-center gap-2">
+            <div className="px-3 py-1 bg-black/60 border border-gold-500/30 rounded-xl text-gold-400 text-xs font-black font-mono">
+              إجمالي الوحدات: {shiftProductSales.reduce((sum, item) => sum + item.count, 0)} قطعة
+            </div>
+            {isAdmin && shiftProductSales.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.confirm('⚠️ تنبيه إداري خطير:\n\nهل تريد حقاً إلغاء وحذف كافة فواتير هذه الوردية وإرجاع الكميات للمخزن؟\n(سيتم تصفير مبيعات وأصناف هذه الوردية فوراً).')) {
+                    try {
+                      const count = dbService.cancelShiftInvoices(currentUser?.name || 'أدمن النظام');
+                      window.alert(`تم إلغاء ${count} فاتورة وإرجاع كمياتها للمخزن وتصفير الوردية بنجاح ✅`);
+                      setTick(t => t + 1);
+                    } catch (e: any) {
+                      window.alert(e.message || 'حدث خطأ أثناء إلغاء فواتير الوردية');
+                    }
+                  }
+                }}
+                className="px-2.5 py-1 bg-red-950/60 hover:bg-red-600 text-red-300 hover:text-white border border-red-500/40 rounded-xl text-[11px] font-black transition-all cursor-pointer flex items-center gap-1"
+                title="إلغاء فواتير الوردية الخاطئة وإرجاع المخزن"
+              >
+                <span>🗑️ تصفير فواتير الوردية</span>
+              </button>
+            )}
           </div>
         </div>
 
