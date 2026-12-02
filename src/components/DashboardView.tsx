@@ -359,19 +359,17 @@ export default function DashboardView({
     const relevantInvoices = invoices.filter(inv => {
       if (!inv || inv.invoice_status === 'CANCELLED') return false;
       const invTime = new Date(inv.invoice_date || inv.created_at || 0).getTime();
-      const updTime = inv.updated_at ? new Date(inv.updated_at).getTime() : 0;
-      return invTime >= shiftStart || updTime >= shiftStart;
+      return invTime >= shiftStart;
     });
 
     const relevantInvoiceIds = new Set(relevantInvoices.map(inv => inv.id));
     
-    // Only include open invoices if created or updated during this shift
+    // Only include open invoices if created during this shift
     const openInvoicesList = dbService.getOpenInvoices();
     openInvoicesList.forEach(inv => {
       if (inv && inv.id) {
         const invTime = new Date(inv.invoice_date || inv.created_at || 0).getTime();
-        const updTime = inv.updated_at ? new Date(inv.updated_at).getTime() : 0;
-        if (invTime >= shiftStart || updTime >= shiftStart) {
+        if (invTime >= shiftStart) {
           relevantInvoiceIds.add(inv.id);
         }
       }
