@@ -352,20 +352,28 @@ export default function DashboardView({
 
   // Live shift product sales & credit/open counter
   const shiftProductSales = useMemo(() => {
-    const shiftStart = activeShift ? new Date(activeShift.created_at).getTime() : new Date(todayStr).getTime();
+    const rawStartTime = activeShift ? new Date(activeShift.created_at).getTime() : new Date(todayStr).getTime();
+    const resetStartTime = activeShift?.last_reset_at ? new Date(activeShift.last_reset_at).getTime() : 0;
+    const shiftStart = Math.max(rawStartTime, resetStartTime);
+
     const relevantInvoices = invoices.filter(inv => {
-      if (inv.invoice_status === 'CANCELLED') return false;
-      const invTime = new Date(inv.invoice_date).getTime();
-      return invTime >= shiftStart;
+      if (!inv || inv.invoice_status === 'CANCELLED') return false;
+      const invTime = new Date(inv.invoice_date || inv.created_at || 0).getTime();
+      const updTime = inv.updated_at ? new Date(inv.updated_at).getTime() : 0;
+      return invTime >= shiftStart || updTime >= shiftStart;
     });
 
     const relevantInvoiceIds = new Set(relevantInvoices.map(inv => inv.id));
     
-    // Also include all active open invoices (tables / open orders) so credit & open items are shown
+    // Only include open invoices if created or updated during this shift
     const openInvoicesList = dbService.getOpenInvoices();
     openInvoicesList.forEach(inv => {
       if (inv && inv.id) {
-        relevantInvoiceIds.add(inv.id);
+        const invTime = new Date(inv.invoice_date || inv.created_at || 0).getTime();
+        const updTime = inv.updated_at ? new Date(inv.updated_at).getTime() : 0;
+        if (invTime >= shiftStart || updTime >= shiftStart) {
+          relevantInvoiceIds.add(inv.id);
+        }
       }
     });
 
