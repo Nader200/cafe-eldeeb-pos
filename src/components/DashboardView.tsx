@@ -378,9 +378,16 @@ export default function DashboardView({
     const allInvoiceItems = dbService.getInvoiceItems();
     const shiftItems = allInvoiceItems.filter(item => item && relevantInvoiceIds.has(item.invoice_id));
 
+    const products = dbService.getProducts();
+    const productMap = new Map<string, string>();
+    products.forEach(p => {
+      if (p && p.id && p.name_ar) productMap.set(p.id, p.name_ar);
+    });
+
     const salesMap: Record<string, { count: number; totalRevenue: number }> = {};
     shiftItems.forEach(item => {
-      const name = item.product_name_ar || 'صنف';
+      const resolvedName = item.product_name_ar || productMap.get(item.product_id) || item.product_id || 'صنف';
+      const name = resolvedName.trim();
       const qty = item.quantity || 1;
       const price = item.unit_price || 0;
       const rev = item.total_price !== undefined ? item.total_price : (price * qty);
