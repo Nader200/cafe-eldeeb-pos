@@ -352,6 +352,16 @@ export default function DashboardView({
 
   // Live shift product sales & credit/open counter
   const shiftProductSales = useMemo(() => {
+    const normalizeProductName = (str: string): string => {
+      if (!str) return 'صنف';
+      return str
+        .trim()
+        .replace(/[أإآا]/g, 'ا')
+        .replace(/ة/g, 'ه')
+        .replace(/ى/g, 'ي')
+        .replace(/\s+/g, ' ');
+    };
+
     const rawStartTime = activeShift ? new Date(activeShift.created_at).getTime() : new Date(todayStr).getTime();
     const resetStartTime = activeShift?.last_reset_at ? new Date(activeShift.last_reset_at).getTime() : 0;
     const shiftStart = Math.max(rawStartTime, resetStartTime);
@@ -384,31 +394,38 @@ export default function DashboardView({
       if (p && p.id && p.name_ar) productMap.set(p.id, p.name_ar);
     });
 
-    const salesMap: Record<string, { count: number; totalRevenue: number }> = {};
+    const salesMap: Record<string, { displayName: string; count: number; totalRevenue: number }> = {};
     shiftItems.forEach(item => {
       const resolvedName = item.product_name_ar || productMap.get(item.product_id) || item.product_id || 'صنف';
-      const name = resolvedName.trim();
+      const cleanName = resolvedName.trim();
+      const normKey = normalizeProductName(cleanName);
       const qty = item.quantity || 1;
       const price = item.unit_price || 0;
       const rev = item.total_price !== undefined ? item.total_price : (price * qty);
 
-      if (!salesMap[name]) {
-        salesMap[name] = { count: 0, totalRevenue: 0 };
+      if (!salesMap[normKey]) {
+        salesMap[normKey] = { displayName: cleanName, count: 0, totalRevenue: 0 };
       }
-      salesMap[name].count += qty;
-      salesMap[name].totalRevenue += rev;
+      salesMap[normKey].count += qty;
+      salesMap[normKey].totalRevenue += rev;
+      if (cleanName.length > salesMap[normKey].displayName.length) {
+        salesMap[normKey].displayName = cleanName;
+      }
     });
 
     const corrections = dbService.getShiftQtyCorrections();
-    const allProductNames = new Set([...Object.keys(salesMap), ...Object.keys(corrections)]);
+    const allNormKeys = new Set([...Object.keys(salesMap), ...Object.keys(corrections).map(k => normalizeProductName(k))]);
 
-    return Array.from(allProductNames).map(name => {
-      const data = salesMap[name] || { count: 0, totalRevenue: 0 };
-      const finalCount = corrections[name] !== undefined ? corrections[name] : data.count;
+    return Array.from(allNormKeys).map(normKey => {
+      const data = salesMap[normKey] || { displayName: normKey, count: 0, totalRevenue: 0 };
+      const rawCorrectionKey = Object.keys(corrections).find(k => normalizeProductName(k) === normKey);
+      const correctedVal = rawCorrectionKey !== undefined ? corrections[rawCorrectionKey] : undefined;
+
+      const finalCount = correctedVal !== undefined ? correctedVal : data.count;
       const unitPrice = data.count > 0 ? (data.totalRevenue / data.count) : 0;
-      const finalRevenue = corrections[name] !== undefined ? (corrections[name] * unitPrice) : data.totalRevenue;
+      const finalRevenue = correctedVal !== undefined ? (correctedVal * unitPrice) : data.totalRevenue;
       return {
-        name,
+        name: data.displayName || normKey,
         count: finalCount,
         totalRevenue: Math.round(finalRevenue * 100) / 100
       };
