@@ -990,7 +990,35 @@ export default function DashboardView({
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 max-h-44 overflow-y-auto pr-1">
             {shiftProductSales.map((item, index) => (
               <div key={index} className="bg-black/50 border border-gray-800 rounded-xl p-2.5 flex flex-col justify-between hover:border-gold-500/40 transition-all">
-                <span className="text-xs font-bold text-gray-200 truncate" title={item.name}>{item.name}</span>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-bold text-gray-200 truncate" title={item.name}>{item.name}</span>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const input = window.prompt(`تعديل كمية صنف "${item.name}" (الكمية الحالية: ${item.count}).\nأدخل العدد الصحيح الجديد للكمية:`, String(item.count));
+                        if (input !== null) {
+                          const newQty = parseInt(input, 10);
+                          if (!isNaN(newQty) && newQty >= 0) {
+                            try {
+                              dbService.correctShiftProductQuantity(item.name, newQty, currentUser?.name || 'أدمن النظام');
+                              window.alert(`تم تصحيح كمية صنف "${item.name}" إلى ${newQty} بنجاح ✅`);
+                              setTick(t => t + 1);
+                            } catch (e: any) {
+                              window.alert(e.message || 'حدث خطأ أثناء التعديل');
+                            }
+                          } else {
+                            window.alert('يرجى إدخال رقم صحيح صالح.');
+                          }
+                        }
+                      }}
+                      className="p-1 text-gold-400 hover:text-white hover:bg-gold-500/20 rounded-lg transition-colors cursor-pointer shrink-0"
+                      title="تصحيح كمية الصنف"
+                    >
+                      <SettingsIcon className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
                 <div className="flex items-center justify-between mt-2 pt-2 border-t border-gray-900">
                   <span className="px-2 py-0.5 rounded-lg bg-emerald-950/60 border border-emerald-800/60 text-emerald-300 text-xs font-black font-mono">
                     +{item.count} وحدة
