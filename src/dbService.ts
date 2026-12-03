@@ -3581,50 +3581,24 @@ export const dbService = {
     return cancelledCount;
   },
 
+  getShiftQtyCorrections: (): Record<string, number> => {
+    const activeShift = dbService.getActiveShift();
+    const shiftKey = activeShift ? activeShift.id : new Date().toISOString().split('T')[0];
+    const all = getLocal<Record<string, Record<string, number>>>('cafe_shift_qty_corrections_map', {});
+    return all[shiftKey] || {};
+  },
+
   correctShiftProductQuantity: (productName: string, targetCount: number, operatorName = 'أدمن النظام'): void => {
     const activeShift = dbService.getActiveShift();
-    const todayStr = new Date().toISOString().split('T')[0];
-    const rawStartTime = activeShift ? new Date(activeShift.created_at).getTime() : new Date(todayStr).getTime();
-    const resetStartTime = activeShift?.last_reset_at ? new Date(activeShift.last_reset_at).getTime() : 0;
-    const shiftStart = Math.max(rawStartTime, resetStartTime);
-
-    const invoices = dbService.getInvoices(true);
-    const relevantInvoiceIds = new Set(
-      invoices
-        .filter(inv => {
-          if (!inv || inv.invoice_status === 'CANCELLED') return false;
-          const invTime = new Date(inv.invoice_date || inv.created_at || 0).getTime();
-          return invTime >= shiftStart;
-        })
-        .map(inv => inv.id)
-    );
-
-    const allInvoiceItems = getLocal<InvoiceItem[]>(KEYS.INVOICE_ITEMS, []);
-    let currentSum = 0;
-    const matchingItems: InvoiceItem[] = [];
-
-    allInvoiceItems.forEach(item => {
-      if (item && relevantInvoiceIds.has(item.invoice_id) && (item.product_name_ar === productName || item.product_id === productName)) {
-        matchingItems.push(item);
-        currentSum += item.quantity || 1;
-      }
-    });
-
-    if (matchingItems.length === 0) {
-      throw new Error(`الصنف "${productName}" غير موجود في فواتير هذه الوردية.`);
-    }
-
-    const diff = targetCount - currentSum;
-    if (diff === 0) return;
-
-    matchingItems[0].quantity = Math.max(1, (matchingItems[0].quantity || 1) + diff);
-    matchingItems[0].total_price = matchingItems[0].quantity * matchingItems[0].unit_price;
-
-    setLocal(KEYS.INVOICE_ITEMS, allInvoiceItems);
+    const shiftKey = activeShift ? activeShift.id : new Date().toISOString().split('T')[0];
+    const all = getLocal<Record<string, Record<string, number>>>('cafe_shift_qty_corrections_map', {});
+    if (!all[shiftKey]) all[shiftKey] = {};
+    all[shiftKey][productName] = targetCount;
+    setLocal('cafe_shift_qty_corrections_map', all);
 
     dbService.logAuditAction(
       'CORRECT_SHIFT_PRODUCT_QTY',
-      `تصحيح كمية صنف "${productName}" في الوردية من ${currentSum} إلى ${targetCount} بواسطة ${operatorName}`,
+      `تصحيح كمية صنف "${productName}" في الوردية إلى ${targetCount} بواسطة ${operatorName}`,
       operatorName
     );
 

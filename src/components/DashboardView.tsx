@@ -392,11 +392,20 @@ export default function DashboardView({
       salesMap[name].totalRevenue += rev;
     });
 
-    return Object.entries(salesMap).map(([name, data]) => ({
-      name,
-      count: data.count,
-      totalRevenue: Math.round(data.totalRevenue * 100) / 100
-    }));
+    const corrections = dbService.getShiftQtyCorrections();
+    const allProductNames = new Set([...Object.keys(salesMap), ...Object.keys(corrections)]);
+
+    return Array.from(allProductNames).map(name => {
+      const data = salesMap[name] || { count: 0, totalRevenue: 0 };
+      const finalCount = corrections[name] !== undefined ? corrections[name] : data.count;
+      const unitPrice = data.count > 0 ? (data.totalRevenue / data.count) : 0;
+      const finalRevenue = corrections[name] !== undefined ? (corrections[name] * unitPrice) : data.totalRevenue;
+      return {
+        name,
+        count: finalCount,
+        totalRevenue: Math.round(finalRevenue * 100) / 100
+      };
+    });
   }, [invoices, activeShift, todayStr, tick]);
 
 
