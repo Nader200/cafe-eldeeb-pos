@@ -3581,24 +3581,28 @@ export const dbService = {
     return cancelledCount;
   },
 
-  getShiftQtyCorrections: (): Record<string, number> => {
+  getShiftKey: (): string => {
     const activeShift = dbService.getActiveShift();
-    const shiftKey = activeShift ? activeShift.id : new Date().toISOString().split('T')[0];
+    return activeShift ? activeShift.id : new Date().toISOString().split('T')[0];
+  },
+
+  getShiftQtyCorrections: (): Record<string, number> => {
+    const shiftKey = dbService.getShiftKey();
     const all = getLocal<Record<string, Record<string, number>>>('cafe_shift_qty_corrections_map', {});
     return all[shiftKey] || {};
   },
 
   correctShiftProductQuantity: (productName: string, targetCount: number, operatorName = 'أدمن النظام'): void => {
-    const activeShift = dbService.getActiveShift();
-    const shiftKey = activeShift ? activeShift.id : new Date().toISOString().split('T')[0];
+    const shiftKey = dbService.getShiftKey();
     const all = getLocal<Record<string, Record<string, number>>>('cafe_shift_qty_corrections_map', {});
     if (!all[shiftKey]) all[shiftKey] = {};
-    all[shiftKey][productName] = targetCount;
+    const key = (productName || '').trim();
+    all[shiftKey][key] = targetCount;
     setLocal('cafe_shift_qty_corrections_map', all);
 
     dbService.logAuditAction(
       'CORRECT_SHIFT_PRODUCT_QTY',
-      `تصحيح كمية صنف "${productName}" في الوردية إلى ${targetCount} بواسطة ${operatorName}`,
+      `تصحيح كمية صنف "${key}" في الوردية إلى ${targetCount} بواسطة ${operatorName}`,
       operatorName
     );
 
