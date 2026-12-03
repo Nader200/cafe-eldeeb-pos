@@ -3586,23 +3586,24 @@ export const dbService = {
     return activeShift ? activeShift.id : new Date().toISOString().split('T')[0];
   },
 
-  getShiftQtyCorrections: (): Record<string, number> => {
+  getShiftQtyOffsets: (): Record<string, number> => {
     const shiftKey = dbService.getShiftKey();
-    const all = getLocal<Record<string, Record<string, number>>>('cafe_shift_qty_corrections_map', {});
+    const all = getLocal<Record<string, Record<string, number>>>('cafe_shift_qty_offsets_map', {});
     return all[shiftKey] || {};
   },
 
-  correctShiftProductQuantity: (productName: string, targetCount: number, operatorName = 'أدمن النظام'): void => {
+  correctShiftProductQuantity: (productName: string, targetCount: number, currentSalesCount: number, operatorName = 'أدمن النظام'): void => {
     const shiftKey = dbService.getShiftKey();
-    const all = getLocal<Record<string, Record<string, number>>>('cafe_shift_qty_corrections_map', {});
+    const all = getLocal<Record<string, Record<string, number>>>('cafe_shift_qty_offsets_map', {});
     if (!all[shiftKey]) all[shiftKey] = {};
     const key = (productName || '').trim();
-    all[shiftKey][key] = targetCount;
-    setLocal('cafe_shift_qty_corrections_map', all);
+    const offset = targetCount - currentSalesCount;
+    all[shiftKey][key] = offset;
+    setLocal('cafe_shift_qty_offsets_map', all);
 
     dbService.logAuditAction(
       'CORRECT_SHIFT_PRODUCT_QTY',
-      `تصحيح كمية صنف "${key}" في الوردية إلى ${targetCount} بواسطة ${operatorName}`,
+      `ضبط كمية صنف "${key}" في الوردية إلى ${targetCount} (فرق: ${offset >= 0 ? '+' : ''}${offset}) بواسطة ${operatorName}`,
       operatorName
     );
 

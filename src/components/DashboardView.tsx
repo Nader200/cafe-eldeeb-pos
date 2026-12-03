@@ -97,6 +97,16 @@ export default function DashboardView({
   hasStartedRawMaterials,
   onApproveRawMaterials
 }: DashboardViewProps) {
+  const normalizeProductName = (str: string): string => {
+    if (!str) return 'صنف';
+    return str
+      .trim()
+      .replace(/[أإآا]/g, 'ا')
+      .replace(/ة/g, 'ه')
+      .replace(/ى/g, 'ي')
+      .replace(/\s+/g, ' ');
+  };
+
   // 1. Reactive Datasets
   const { currentUser } = useAuth();
   const isAdmin = currentUser?.role === 'Admin';
@@ -352,16 +362,6 @@ export default function DashboardView({
 
   // Live shift product sales & credit/open counter
   const shiftProductSales = useMemo(() => {
-    const normalizeProductName = (str: string): string => {
-      if (!str) return 'صنف';
-      return str
-        .trim()
-        .replace(/[أإآا]/g, 'ا')
-        .replace(/ة/g, 'ه')
-        .replace(/ى/g, 'ي')
-        .replace(/\s+/g, ' ');
-    };
-
     const rawStartTime = activeShift ? new Date(activeShift.created_at).getTime() : new Date(todayStr).getTime();
     const resetStartTime = activeShift?.last_reset_at ? new Date(activeShift.last_reset_at).getTime() : 0;
     const shiftStart = Math.max(rawStartTime, resetStartTime);
@@ -413,17 +413,17 @@ export default function DashboardView({
       }
     });
 
-    const corrections = dbService.getShiftQtyCorrections();
-    const allNormKeys = new Set([...Object.keys(salesMap), ...Object.keys(corrections).map(k => normalizeProductName(k))]);
+    const offsets = dbService.getShiftQtyOffsets();
+    const allNormKeys = new Set([...Object.keys(salesMap), ...Object.keys(offsets).map(k => normalizeProductName(k))]);
 
     return Array.from(allNormKeys).map(normKey => {
       const data = salesMap[normKey] || { displayName: normKey, count: 0, totalRevenue: 0 };
-      const rawCorrectionKey = Object.keys(corrections).find(k => normalizeProductName(k) === normKey);
-      const correctedVal = rawCorrectionKey !== undefined ? corrections[rawCorrectionKey] : undefined;
+      const rawOffsetKey = Object.keys(offsets).find(k => normalizeProductName(k) === normKey);
+      const offsetVal = rawOffsetKey !== undefined ? offsets[rawOffsetKey] : 0;
 
-      const finalCount = correctedVal !== undefined ? correctedVal : data.count;
+      const finalCount = Math.max(0, data.count + offsetVal);
       const unitPrice = data.count > 0 ? (data.totalRevenue / data.count) : 0;
-      const finalRevenue = correctedVal !== undefined ? (correctedVal * unitPrice) : data.totalRevenue;
+      const finalRevenue = Math.max(0, data.totalRevenue + (offsetVal * unitPrice));
       return {
         name: data.displayName || normKey,
         count: finalCount,
@@ -1034,7 +1034,12 @@ export default function DashboardView({
                           const newQty = parseInt(input, 10);
                           if (!isNaN(newQty) && newQty >= 0) {
                             try {
-                              dbService.correctShiftProductQuantity(item.name, newQty, currentUser?.name || 'أدمن النظام');
+                              const normK = item.name.trim(); // simplified key lookup
+                              const offsets = dbService.getShiftQtyOffsets();
+                              const currentOffset = Object.entries(offsets).find(([k]) => normalizeProductName(k) === normalizeProductName(normK))?.[1] || 0;
+                              const baseSalesCount = Math.max(0, item.count - currentOffset);
+
+                              dbService.correctShiftProductQuantity(item.name, newQty, baseSalesCount, currentUser?.name || 'أدمن النظام');
                               window.alert(`تم تصحيح كمية صنف "${item.name}" إلى ${newQty} بنجاح ✅`);
                               setTick(t => t + 1);
                             } catch (e: any) {
