@@ -188,8 +188,7 @@ export default function SuppliersView({
     }
 
     if (purPaymentMethod === 'CASH') {
-      const drawer = dbService.getActiveDrawer();
-      const currentDrawerBalance = drawer.opening_balance + drawer.cash_in - drawer.cash_out;
+      const currentDrawerBalance = dbService.getCurrentDrawerBalance();
       if (purAmount > currentDrawerBalance) {
         onShowWarningAlert(`لا يمكن تسجيل المشتريات نقداً بقيمة (${purAmount} ج.م) لعدم كفاية الرصيد في الدرج (${currentDrawerBalance} ج.م).`);
         return;

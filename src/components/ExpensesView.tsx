@@ -253,8 +253,7 @@ export default function ExpensesView({ onShowSuccessAlert, onShowWarningAlert }:
     }
 
     if (paymentMethod === 'CASH') {
-      const drawer = dbService.getActiveDrawer();
-      const currentDrawerBalance = drawer.opening_balance + drawer.cash_in - drawer.cash_out;
+      const currentDrawerBalance = dbService.getCurrentDrawerBalance();
       if (amount > currentDrawerBalance) {
         onShowWarningAlert(`لا يمكن تسجيل مصروفات كاش بقيمة (${amount} ج.م) لعدم كفاية الرصيد في الدرج (${currentDrawerBalance} ج.م).`);
         return;

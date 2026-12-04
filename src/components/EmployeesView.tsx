@@ -394,8 +394,7 @@ export default function EmployeesView({ onShowSuccessAlert, onShowWarningAlert }
 
     // Check cash in drawer if deducting
     if (deductFromDrawer && (txType === 'WAGE_PAYMENT' || txType === 'LOAN')) {
-      const drawer = dbService.getActiveDrawer();
-      const currentDrawerBalance = drawer.opening_balance + drawer.cash_in - drawer.cash_out;
+      const currentDrawerBalance = dbService.getCurrentDrawerBalance();
       if (txAmount > currentDrawerBalance) {
         onShowWarningAlert(`لا يمكن صرف المبلغ كاش لعدم كفاية الرصيد في الدرج حالياً (${currentDrawerBalance} ج.م)`);
         return;
@@ -489,8 +488,7 @@ export default function EmployeesView({ onShowSuccessAlert, onShowWarningAlert }
     }
 
     if (settleDeductDrawer && settlePayAmount > 0) {
-      const drawer = dbService.getActiveDrawer();
-      const currentDrawerBalance = drawer.opening_balance + drawer.cash_in - drawer.cash_out;
+      const currentDrawerBalance = dbService.getCurrentDrawerBalance();
       if (settlePayAmount > currentDrawerBalance) {
         onShowWarningAlert(`لا يمكن صرف مبلغ التسوية كاش لعدم كفاية الرصيد في الدرج حالياً (${currentDrawerBalance} ج.م)`);
         return;

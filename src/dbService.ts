@@ -4801,6 +4801,15 @@ export const dbService = {
   },
 
   // --- Cash Drawer Management ---
+  getCurrentDrawerBalance: (): number => {
+    const activeShift = dbService.getActiveShift();
+    if (activeShift) {
+      return activeShift.expected_cash;
+    }
+    const drawer = dbService.getActiveDrawer();
+    return Math.round((drawer.opening_balance + drawer.cash_in - drawer.cash_out) * 100) / 100;
+  },
+
   getCashDrawers: (): CashDrawer[] => getLocal<CashDrawer[]>(KEYS.CASH_DRAWERS, []),
   getActiveDrawer: (): CashDrawer => {
     const list = dbService.getCashDrawers();
