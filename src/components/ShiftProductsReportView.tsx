@@ -77,7 +77,16 @@ export default function ShiftProductsReportView({
         .replace(/\s+/g, ' ');
     };
 
-    const salesMap: Record<string, { displayName: string; cashCount: number; cashRev: number; creditCount: number; creditRev: number; openCount: number; openRev: number; unitPrice: number }> = {};
+    const salesMap: Record<string, { 
+      displayName: string; 
+      cashCount: number; 
+      cashRev: number; 
+      creditCount: number; 
+      creditRev: number; 
+      openCount: number; 
+      openRev: number; 
+    }> = {};
+
     shiftItems.forEach(item => {
       const resolvedName = item.product_name_ar || productMap.get(item.product_id) || item.product_id || 'صنف';
       const cleanName = resolvedName.trim();
@@ -88,7 +97,7 @@ export default function ShiftProductsReportView({
       const invType = invoiceTypeMap.get(item.invoice_id) || 'CASH';
 
       if (!salesMap[normKey]) {
-        salesMap[normKey] = { displayName: cleanName, cashCount: 0, cashRev: 0, creditCount: 0, creditRev: 0, openCount: 0, openRev: 0, unitPrice: price };
+        salesMap[normKey] = { displayName: cleanName, cashCount: 0, cashRev: 0, creditCount: 0, creditRev: 0, openCount: 0, openRev: 0 };
       }
 
       if (invType === 'OPEN') {
@@ -102,7 +111,6 @@ export default function ShiftProductsReportView({
         salesMap[normKey].cashRev += rev;
       }
 
-      if (price > 0) salesMap[normKey].unitPrice = price;
       if (cleanName.length > salesMap[normKey].displayName.length) {
         salesMap[normKey].displayName = cleanName;
       }
@@ -112,26 +120,26 @@ export default function ShiftProductsReportView({
     const allNormKeys = new Set([...Object.keys(salesMap), ...Object.keys(corrections).map(k => normalizeProductName(k))]);
 
     return Array.from(allNormKeys).map(normKey => {
-      const data = salesMap[normKey] || { displayName: normKey, cashCount: 0, cashRev: 0, creditCount: 0, creditRev: 0, openCount: 0, openRev: 0, unitPrice: 0 };
+      const data = salesMap[normKey] || { displayName: normKey, cashCount: 0, cashRev: 0, creditCount: 0, creditRev: 0, openCount: 0, openRev: 0 };
       const rawOffsetKey = Object.keys(corrections).find(k => normalizeProductName(k) === normKey);
       const offsetVal = rawOffsetKey !== undefined ? corrections[rawOffsetKey] : 0;
 
-      const totalOrigCount = data.cashCount + data.creditCount + data.openCount;
       let finalCashCount = data.cashCount;
+      let finalCashRev = data.cashRev;
       let finalCreditCount = data.creditCount;
+      let finalCreditRev = data.creditRev;
       let finalOpenCount = data.openCount;
+      let finalOpenRev = data.openRev;
 
       if (offsetVal !== 0) {
         finalCashCount = Math.max(0, finalCashCount + offsetVal);
+        const avgPrice = data.cashCount > 0 ? (data.cashRev / data.cashCount) : 20;
+        finalCashRev = Math.max(0, finalCashCount * avgPrice);
       }
-
-      const unitPrice = data.unitPrice || (totalOrigCount > 0 ? (data.cashRev + data.creditRev + data.openRev) / totalOrigCount : 0);
-      const finalCashRev = Math.max(0, finalCashCount * unitPrice);
-      const finalCreditRev = Math.max(0, finalCreditCount * unitPrice);
-      const finalOpenRev = Math.max(0, finalOpenCount * unitPrice);
 
       const totalCount = finalCashCount + finalCreditCount + finalOpenCount;
       const totalRev = finalCashRev + finalCreditRev + finalOpenRev;
+      const avgUnitPrice = totalCount > 0 ? (totalRev / totalCount) : 0;
 
       return {
         name: data.displayName || normKey,
@@ -142,7 +150,7 @@ export default function ShiftProductsReportView({
         openCount: finalOpenCount,
         openRev: Math.round(finalOpenRev * 100) / 100,
         totalCount,
-        price: unitPrice,
+        price: Math.round(avgUnitPrice * 100) / 100,
         totalRevenue: Math.round(totalRev * 100) / 100
       };
     }).filter(item => {
@@ -177,7 +185,7 @@ export default function ShiftProductsReportView({
               تقرير أصناف الوردية (كاش، آجل، معلق)
             </h2>
             <p className="text-xs text-gray-400 font-medium">
-              تصنيف دقيق لأصناف الكاش والآجل والفواتير المفتوحة (المعلقة) في نهاية الوردية
+              تصنيف دقيق لأصناف الكاش والآجل والفواتير المفتوحة (المعلقة) بالأسعار الفعلية لكل فاتورة
             </p>
           </div>
         </div>
