@@ -58,8 +58,11 @@ export default function ShiftProductsReportView({
       }
     });
 
-    const allInvoiceItems = dbService.getInvoiceItems();
-    const shiftItems = allInvoiceItems.filter(item => item && relevantInvoiceIds.has(item.invoice_id));
+    const shiftItems: InvoiceItem[] = [];
+    relevantInvoiceIds.forEach(invId => {
+      const invItems = dbService.getInvoiceItems(invId);
+      shiftItems.push(...invItems);
+    });
 
     const products = dbService.getProducts();
     const productMap = new Map<string, string>();
