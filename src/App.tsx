@@ -86,10 +86,11 @@ import AdminReauthModal from './components/AdminReauthModal';
 import CustomerMenuView from './components/CustomerMenuView';
 import SafesView from './components/SafesView';
 import ResetCashDrawerModal from './components/ResetCashDrawerModal';
+import ShiftProductsReportView from './components/ShiftProductsReportView';
 import { checkForUpdates } from './services/updateService';
 import { UpdateCheckResult } from './config/version';
 
-type TabType = 'dashboard' | 'pos' | 'open-invoices' | 'invoices' | 'invoice-history' | 'products' | 'customers' | 'suppliers' | 'expenses' | 'reports' | 'settings' | 'cash_drawer' | 'safes' | 'employees' | 'playstation' | 'raw_materials' | 'production_batches' | 'partner_drawings' | 'user_manual';
+type TabType = 'dashboard' | 'pos' | 'open-invoices' | 'invoices' | 'invoice-history' | 'products' | 'customers' | 'suppliers' | 'expenses' | 'reports' | 'settings' | 'cash_drawer' | 'safes' | 'employees' | 'playstation' | 'raw_materials' | 'production_batches' | 'partner_drawings' | 'user_manual' | 'shift-products';
 
 const PROTECTED_TABS: TabType[] = ['settings', 'employees', 'reports', 'partner_drawings', 'expenses', 'suppliers', 'products', 'safes'];
 
@@ -102,6 +103,7 @@ const TAB_LABELS: Record<string, string> = {
   suppliers: 'إدارة الموردين والمشتريات',
   products: 'المنيو وإدارة التصنيفات',
   safes: 'الخزنة الخاصة والإيجار والجمعية',
+  'shift-products': 'تقرير أصناف الوردية',
 };
 
 const getTabFromPathname = (pathname: string): TabType | null => {
@@ -125,6 +127,7 @@ const getTabFromPathname = (pathname: string): TabType | null => {
   if (clean === 'production_batches' || clean === 'production' || clean === 'inventory') return 'production_batches';
   if (clean === 'partner_drawings' || clean === 'partners') return 'partner_drawings';
   if (clean === 'manual' || clean === 'help' || clean === 'user_manual' || clean === 'user-manual' || clean === 'docs') return 'user_manual';
+  if (clean === 'shift-products' || clean === 'shift_products' || clean === 'products-report') return 'shift-products';
   return null;
 };
 
@@ -1136,6 +1139,13 @@ function AppContent() {
               }}
               hasStartedRawMaterials={hasStartedRawMaterials}
               onApproveRawMaterials={() => setShowStartRawMaterials(true)}
+            />
+          )}
+
+          {activeTab === 'shift-products' && (
+            <ShiftProductsReportView
+              onShowSuccessAlert={showSuccessAlert}
+              onShowWarningAlert={showWarningAlert}
             />
           )}
 
