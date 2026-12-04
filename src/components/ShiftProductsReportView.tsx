@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Package, Printer, Calendar, Search, Coffee, DollarSign, Layers } from 'lucide-react';
+import { Package, Printer, Calendar, Search, Coffee, DollarSign, Layers, CreditCard, Banknote } from 'lucide-react';
 import { dbService } from '../dbService';
 import { Invoice, InvoiceItem, Shift } from '../types';
 
@@ -19,11 +19,19 @@ export default function ShiftProductsReportView({
   const todayStr = new Date().toISOString().split('T')[0];
 
   const shiftProductsList = useMemo(() => {
-    const rawStartTime = activeShift ? new Date(activeShift.created_at).getTime() : new Date(todayStr).getTime();
+    const rawStartTime = activeShift ? new Date(activeShift.created_at || activeShift.started_at).getTime() : new Date(todayStr).getTime();
     const resetStartTime = activeShift?.last_reset_at ? new Date(activeShift.last_reset_at).getTime() : 0;
     const shiftStart = filterMode === 'CURRENT_SHIFT' ? Math.max(rawStartTime, resetStartTime) : new Date(todayStr).getTime();
 
     const allInvoices = dbService.getInvoices(true);
+    const invoiceTypeMap = new Map<string, string>();
+    allInvoices.forEach(inv => {
+      if (inv && inv.id) {
+        const isCredit = inv.payment_type === 'CREDIT';
+        invoiceTypeMap.set(inv.id, isCredit ? 'CREDIT' : 'CASH');
+      }
+    });
+
     const relevantInvoices = allInvoices.filter(inv => {
       if (!inv || inv.invoice_status === 'CANCELLED') return false;
       const invTime = new Date(inv.invoice_date || inv.created_at || 0).getTime();
@@ -39,6 +47,8 @@ export default function ShiftProductsReportView({
         const invTime = new Date(inv.invoice_date || inv.created_at || 0).getTime();
         if (invTime >= shiftStart) {
           relevantInvoiceIds.add(inv.id);
+          const isCredit = inv.payment_type === 'CREDIT';
+          invoiceTypeMap.set(inv.id, isCredit ? 'CREDIT' : 'CASH');
         }
       }
     });
@@ -62,7 +72,7 @@ export default function ShiftProductsReportView({
         .replace(/\s+/g, ' ');
     };
 
-    const salesMap: Record<string, { displayName: string; count: number; unitPrice: number; totalRevenue: number }> = {};
+    const salesMap: Record<string, { displayName: string; cashCount: number; cashRev: number; creditCount: number; creditRev: number; unitPrice: number }> = {};
     shiftItems.forEach(item => {
       const resolvedName = item.product_name_ar || productMap.get(item.product_id) || item.product_id || 'صنف';
       const cleanName = resolvedName.trim();
@@ -70,12 +80,20 @@ export default function ShiftProductsReportView({
       const qty = item.quantity || 1;
       const price = item.unit_price || 0;
       const rev = item.total_price !== undefined ? item.total_price : (price * qty);
+      const invType = invoiceTypeMap.get(item.invoice_id) || 'CASH';
 
       if (!salesMap[normKey]) {
-        salesMap[normKey] = { displayName: cleanName, count: 0, unitPrice: price, totalRevenue: 0 };
+        salesMap[normKey] = { displayName: cleanName, cashCount: 0, cashRev: 0, creditCount: 0, creditRev: 0, unitPrice: price };
       }
-      salesMap[normKey].count += qty;
-      salesMap[normKey].totalRevenue += rev;
+
+      if (invType === 'CREDIT') {
+        salesMap[normKey].creditCount += qty;
+        salesMap[normKey].creditRev += rev;
+      } else {
+        salesMap[normKey].cashCount += qty;
+        salesMap[normKey].cashRev += rev;
+      }
+
       if (price > 0) salesMap[normKey].unitPrice = price;
       if (cleanName.length > salesMap[normKey].displayName.length) {
         salesMap[normKey].displayName = cleanName;
@@ -86,19 +104,34 @@ export default function ShiftProductsReportView({
     const allNormKeys = new Set([...Object.keys(salesMap), ...Object.keys(corrections).map(k => normalizeProductName(k))]);
 
     return Array.from(allNormKeys).map(normKey => {
-      const data = salesMap[normKey] || { displayName: normKey, count: 0, unitPrice: 0, totalRevenue: 0 };
+      const data = salesMap[normKey] || { displayName: normKey, cashCount: 0, cashRev: 0, creditCount: 0, creditRev: 0, unitPrice: 0 };
       const rawOffsetKey = Object.keys(corrections).find(k => normalizeProductName(k) === normKey);
       const offsetVal = rawOffsetKey !== undefined ? corrections[rawOffsetKey] : 0;
 
-      const finalCount = Math.max(0, data.count + offsetVal);
-      const unitPrice = data.unitPrice || (data.count > 0 ? data.totalRevenue / data.count : 0);
-      const finalRevenue = Math.max(0, data.totalRevenue + (offsetVal * unitPrice));
+      const totalOrigCount = data.cashCount + data.creditCount;
+      let finalCashCount = data.cashCount;
+      let finalCreditCount = data.creditCount;
+
+      if (offsetVal !== 0) {
+        finalCashCount = Math.max(0, finalCashCount + offsetVal);
+      }
+
+      const unitPrice = data.unitPrice || (totalOrigCount > 0 ? (data.cashRev + data.creditRev) / totalOrigCount : 0);
+      const finalCashRev = Math.max(0, finalCashCount * unitPrice);
+      const finalCreditRev = Math.max(0, finalCreditCount * unitPrice);
+
+      const totalCount = finalCashCount + finalCreditCount;
+      const totalRev = finalCashRev + finalCreditRev;
 
       return {
         name: data.displayName || normKey,
-        quantity: finalCount,
+        cashCount: finalCashCount,
+        cashRev: Math.round(finalCashRev * 100) / 100,
+        creditCount: finalCreditCount,
+        creditRev: Math.round(finalCreditRev * 100) / 100,
+        totalCount,
         price: unitPrice,
-        totalRevenue: Math.round(finalRevenue * 100) / 100
+        totalRevenue: Math.round(totalRev * 100) / 100
       };
     }).filter(item => {
       if (!searchQuery.trim()) return true;
@@ -106,8 +139,12 @@ export default function ShiftProductsReportView({
     });
   }, [activeShift, todayStr, filterMode, searchQuery]);
 
-  const totalUnits = shiftProductsList.reduce((sum, item) => sum + item.quantity, 0);
-  const totalRevenueSum = shiftProductsList.reduce((sum, item) => sum + item.totalRevenue, 0);
+  const totalCashUnits = shiftProductsList.reduce((sum, item) => sum + item.cashCount, 0);
+  const totalCashRevenue = shiftProductsList.reduce((sum, item) => sum + item.cashRev, 0);
+  const totalCreditUnits = shiftProductsList.reduce((sum, item) => sum + item.creditCount, 0);
+  const totalCreditRevenue = shiftProductsList.reduce((sum, item) => sum + item.creditRev, 0);
+  const totalUnits = totalCashUnits + totalCreditUnits;
+  const totalRevenueSum = totalCashRevenue + totalCreditRevenue;
 
   const handlePrint = () => {
     window.print();
@@ -123,10 +160,10 @@ export default function ShiftProductsReportView({
           </div>
           <div>
             <h2 className="text-lg font-black text-white flex items-center gap-2">
-              تقرير أصناف الوردية (الصنف، الكمية، السعر)
+              تقرير أصناف الوردية (كاش وأجل)
             </h2>
             <p className="text-xs text-gray-400 font-medium">
-              شاشة مستقلة لعرض الكميات الفعلية والأسعار وإجمالي المبيعات للأصناف
+              تحديد أصناف الكاش والآجل بدقة لكل صنف وإجمالي المبيعات في نهاية الوردية
             </p>
           </div>
         </div>
@@ -161,16 +198,40 @@ export default function ShiftProductsReportView({
         </div>
       </div>
 
-      {/* Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      {/* Summary Cards (Cash vs Credit) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-luxury-card border border-luxury-border rounded-2xl p-4 flex items-center justify-between shadow-md">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
+              <Banknote className="w-5 h-5" />
+            </div>
+            <div>
+              <span className="text-[11px] font-bold text-gray-400 block">إجمالي أصناف الكاش</span>
+              <span className="text-base font-black text-emerald-400 font-mono">{totalCashUnits} قطعة ({totalCashRevenue.toLocaleString('ar-EG')} ج.م)</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-luxury-card border border-luxury-border rounded-2xl p-4 flex items-center justify-between shadow-md">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400">
+              <CreditCard className="w-5 h-5" />
+            </div>
+            <div>
+              <span className="text-[11px] font-bold text-gray-400 block">إجمالي أصناف الآجل</span>
+              <span className="text-base font-black text-amber-400 font-mono">{totalCreditUnits} قطعة ({totalCreditRevenue.toLocaleString('ar-EG')} ج.م)</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-luxury-card border border-luxury-border rounded-2xl p-4 flex items-center justify-between shadow-md">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-blue-500/20 border border-blue-500/40 flex items-center justify-center text-blue-400">
               <Layers className="w-5 h-5" />
             </div>
             <div>
-              <span className="text-xs font-bold text-gray-400 block">إجمالي الوحدات التي خرجت</span>
-              <span className="text-lg font-black text-emerald-400 font-mono">{totalUnits} قطعة</span>
+              <span className="text-[11px] font-bold text-gray-400 block">إجمالي الوحدات الصادرة</span>
+              <span className="text-base font-black text-blue-400 font-mono">{totalUnits} قطعة</span>
             </div>
           </div>
         </div>
@@ -181,8 +242,8 @@ export default function ShiftProductsReportView({
               <DollarSign className="w-5 h-5" />
             </div>
             <div>
-              <span className="text-xs font-bold text-gray-400 block">إجمالي مبيعات الأصناف</span>
-              <span className="text-lg font-black text-gold-400 font-mono">{totalRevenueSum.toLocaleString('ar-EG')} ج.م</span>
+              <span className="text-[11px] font-bold text-gray-400 block">إجمالي الإيرادات</span>
+              <span className="text-base font-black text-gold-400 font-mono">{totalRevenueSum.toLocaleString('ar-EG')} ج.م</span>
             </div>
           </div>
         </div>
@@ -206,34 +267,48 @@ export default function ShiftProductsReportView({
           <table className="w-full text-right border-collapse">
             <thead>
               <tr className="bg-black/40 border-b border-gray-800 text-[11px] font-black text-gray-400 uppercase tracking-wider">
-                <th className="py-4 px-5">م</th>
-                <th className="py-4 px-5">اسم الصنف</th>
-                <th className="py-4 px-5 text-center">الكمية (التي خرجت)</th>
-                <th className="py-4 px-5 text-center">السعر (سعر الوحدة)</th>
-                <th className="py-4 px-5 text-left">إجمالي الإيراد</th>
+                <th className="py-4 px-4">م</th>
+                <th className="py-4 px-4">اسم الصنف</th>
+                <th className="py-4 px-4 text-center text-emerald-400">كمية كاش</th>
+                <th className="py-4 px-4 text-center text-emerald-400">إيراد كاش</th>
+                <th className="py-4 px-4 text-center text-amber-400">كمية آجل</th>
+                <th className="py-4 px-4 text-center text-amber-400">إيراد آجل</th>
+                <th className="py-4 px-4 text-center">إجمالي الكمية</th>
+                <th className="py-4 px-4 text-left text-gold-400">إجمالي الإيراد</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-900 text-xs font-medium text-gray-200">
               {shiftProductsList.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-12 text-center text-gray-500 font-medium">
+                  <td colSpan={8} className="py-12 text-center text-gray-500 font-medium">
                     ✨ لا توجد أصناف أو مبيعات مسجلة في هذه الفترة.
                   </td>
                 </tr>
               ) : (
                 shiftProductsList.map((item, idx) => (
                   <tr key={idx} className="hover:bg-gray-900/40 transition-colors">
-                    <td className="py-4 px-5 font-mono text-gray-500">{idx + 1}</td>
-                    <td className="py-4 px-5 font-black text-white text-sm">{item.name}</td>
-                    <td className="py-4 px-5 text-center">
-                      <span className="px-3 py-1 rounded-xl bg-emerald-950/60 border border-emerald-800/60 text-emerald-300 font-black font-mono text-xs">
-                        {item.quantity} وحدة
+                    <td className="py-4 px-4 font-mono text-gray-500">{idx + 1}</td>
+                    <td className="py-4 px-4 font-black text-white text-sm">{item.name}</td>
+                    <td className="py-4 px-4 text-center">
+                      <span className="px-2.5 py-1 rounded-xl bg-emerald-950/60 border border-emerald-800/60 text-emerald-300 font-black font-mono text-xs">
+                        {item.cashCount}
                       </span>
                     </td>
-                    <td className="py-4 px-5 text-center font-mono font-bold text-gold-400">
-                      {item.price.toLocaleString('ar-EG')} ج.م
+                    <td className="py-4 px-4 text-center font-mono font-bold text-emerald-400">
+                      {item.cashRev.toLocaleString('ar-EG')} ج.م
                     </td>
-                    <td className="py-4 px-5 text-left font-mono font-black text-white">
+                    <td className="py-4 px-4 text-center">
+                      <span className="px-2.5 py-1 rounded-xl bg-amber-950/60 border border-amber-800/60 text-amber-300 font-black font-mono text-xs">
+                        {item.creditCount}
+                      </span>
+                    </td>
+                    <td className="py-4 px-4 text-center font-mono font-bold text-amber-400">
+                      {item.creditRev.toLocaleString('ar-EG')} ج.م
+                    </td>
+                    <td className="py-4 px-4 text-center font-mono font-black text-blue-300">
+                      {item.totalCount} وحدة
+                    </td>
+                    <td className="py-4 px-4 text-left font-mono font-black text-gold-400">
                       {item.totalRevenue.toLocaleString('ar-EG')} ج.م
                     </td>
                   </tr>
