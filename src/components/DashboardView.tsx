@@ -972,103 +972,24 @@ export default function DashboardView({
         </div>
       </div>
 
-      {/* ==================================================
-          3.1. SHIFT ITEMS OUT QUANTITIES REPORT CARD (تقرير الأصناف والمنتجات التي خرجت في الوردية)
-          ================================================== */}
-      <div className="w-full max-w-lg lg:max-w-5xl mx-auto bg-luxury-card border border-luxury-border rounded-2xl p-4 shadow-lg select-none space-y-3">
-        <div className="flex items-center justify-between pb-3 border-b border-gray-800">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-gold-500/20 border border-gold-500/40 flex items-center justify-center text-gold-400">
+      {/* STANDALONE SHIFT PRODUCTS REPORT ACCESS BUTTON */}
+      <div className="w-full max-w-lg lg:max-w-5xl mx-auto">
+        <button
+          type="button"
+          onClick={() => onNavigate('shift-products')}
+          className="w-full py-4 bg-gradient-to-r from-gold-600/30 via-amber-600/20 to-gold-600/30 hover:from-gold-600/40 hover:to-amber-600/30 border border-gold-500/50 rounded-2xl flex items-center justify-between px-6 text-gold-300 hover:text-white transition-all shadow-[0_0_20px_rgba(212,175,55,0.15)] cursor-pointer group"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-gold-500/20 border border-gold-500/40 flex items-center justify-center text-gold-400 group-hover:scale-110 transition-transform">
               <Package className="w-5 h-5" />
             </div>
-            <div>
-              <h3 className="text-xs font-black text-white flex items-center gap-1.5">
-                <span>📦 عدد الأصناف والمنتجات التي خرجت في الوردية الحالية</span>
-              </h3>
-              <p className="text-[10px] text-gray-400 font-medium">حصر تفصيلي للكميات والوحدات المباعة والمسلمة للعملاء</p>
+            <div className="text-right">
+              <span className="text-sm font-black block">📦 الانتقال إلى شاشة تقرير أصناف الوردية (الصنف، الكمية، السعر)</span>
+              <span className="text-[11px] text-gray-400 font-medium">عرض تفصيلي مستقل للأصناف والكميات والأسعار الفعلية</span>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <div className="px-3 py-1 bg-black/60 border border-gold-500/30 rounded-xl text-gold-400 text-xs font-black font-mono">
-              إجمالي الوحدات: {shiftProductSales.reduce((sum, item) => sum + item.count, 0)} قطعة
-            </div>
-            {isAdmin && shiftProductSales.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (window.confirm('⚠️ تنبيه إداري خطير:\n\nهل تريد حقاً إلغاء وحذف كافة فواتير هذه الوردية وإرجاع الكميات للمخزن؟\n(سيتم تصفير مبيعات وأصناف هذه الوردية فوراً).')) {
-                    try {
-                      const count = dbService.cancelShiftInvoices(currentUser?.name || 'أدمن النظام');
-                      window.alert(`تم إلغاء ${count} فاتورة وإرجاع كمياتها للمخزن وتصفير الوردية بنجاح ✅`);
-                      setTick(t => t + 1);
-                    } catch (e: any) {
-                      window.alert(e.message || 'حدث خطأ أثناء إلغاء فواتير الوردية');
-                    }
-                  }
-                }}
-                className="px-2.5 py-1 bg-red-950/60 hover:bg-red-600 text-red-300 hover:text-white border border-red-500/40 rounded-xl text-[11px] font-black transition-all cursor-pointer flex items-center gap-1"
-                title="إلغاء فواتير الوردية الخاطئة وإرجاع المخزن"
-              >
-                <span>🗑️ تصفير فواتير الوردية</span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        {shiftProductSales.length === 0 ? (
-          <div className="text-center py-4 text-xs text-gray-400 font-medium">
-            ✨ لم يتم إخراج أي أصناف أو تسجيل مبيعات بعد في هذه الوردية.
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 max-h-44 overflow-y-auto pr-1">
-            {shiftProductSales.map((item, index) => (
-              <div key={index} className="bg-black/50 border border-gray-800 rounded-xl p-2.5 flex flex-col justify-between hover:border-gold-500/40 transition-all">
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-xs font-bold text-gray-200 truncate" title={item.name}>{item.name}</span>
-                  {isAdmin && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const input = window.prompt(`تعديل كمية صنف "${item.name}" (الكمية الحالية: ${item.count}).\nأدخل العدد الصحيح الجديد للكمية:`, String(item.count));
-                        if (input !== null) {
-                          const newQty = parseInt(input, 10);
-                          if (!isNaN(newQty) && newQty >= 0) {
-                            try {
-                              const normK = item.name.trim(); // simplified key lookup
-                              const offsets = dbService.getShiftQtyOffsets();
-                              const currentOffset = Object.entries(offsets).find(([k]) => normalizeProductName(k) === normalizeProductName(normK))?.[1] || 0;
-                              const baseSalesCount = Math.max(0, item.count - currentOffset);
-
-                              dbService.correctShiftProductQuantity(item.name, newQty, baseSalesCount, currentUser?.name || 'أدمن النظام');
-                              window.alert(`تم تصحيح كمية صنف "${item.name}" إلى ${newQty} بنجاح ✅`);
-                              setTick(t => t + 1);
-                            } catch (e: any) {
-                              window.alert(e.message || 'حدث خطأ أثناء التعديل');
-                            }
-                          } else {
-                            window.alert('يرجى إدخال رقم صحيح صالح.');
-                          }
-                        }
-                      }}
-                      className="p-1 text-gold-400 hover:text-white hover:bg-gold-500/20 rounded-lg transition-colors cursor-pointer shrink-0"
-                      title="تصحيح كمية الصنف"
-                    >
-                      <SettingsIcon className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-                <div className="flex items-center justify-between mt-2 pt-2 border-t border-gray-900">
-                  <span className="px-2 py-0.5 rounded-lg bg-emerald-950/60 border border-emerald-800/60 text-emerald-300 text-xs font-black font-mono">
-                    +{item.count} وحدة
-                  </span>
-                  <span className="text-[10px] text-gold-400 font-mono font-bold">
-                    {item.totalRevenue.toLocaleString()} ج.م
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+          <ChevronLeft className="w-5 h-5 text-gold-400 group-hover:-translate-x-1 transition-transform" />
+        </button>
       </div>
 
       {/* PENDING SHIFT HANDOVER ADMIN NOTIFICATION BANNER */}
