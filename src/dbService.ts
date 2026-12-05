@@ -6820,7 +6820,7 @@ export const dbService = {
     employeeTxs.forEach(t => {
       const emp = employees.find(e => e.id === t.employee_id);
       totalWages += t.amount || 0;
-      const typeLabel = t.type === 'WAGE_PAYMENT' ? 'مرتب' : t.type === 'LOAN' ? 'سلفة' : t.type === 'ENTITLEMENT' ? 'استحقاق' : t.type === 'ABSENCE' ? 'غياب' : 'تسوية يومية';
+      const typeLabel = t.type === 'WAGE_PAYMENT' ? 'مرتب' : t.type === 'LOAN' ? 'سلفة' : t.type === 'BONUS' ? 'مكافأة' : t.type === 'ENTITLEMENT' ? 'استحقاق' : t.type === 'ABSENCE' ? 'غياب' : 'تسوية يومية';
       wages_breakdown.push({
         employee_name: emp?.name || 'موظف',
         type: typeLabel,
@@ -7631,13 +7631,13 @@ export const dbService = {
     }
   },
   findLinkedExpenseForEmployeeTx: (tx: EmployeeTransaction): Expense | undefined => {
-    if (tx.type !== 'WAGE_PAYMENT' && tx.type !== 'LOAN') return undefined;
+    if (tx.type !== 'WAGE_PAYMENT' && tx.type !== 'LOAN' && tx.type !== 'BONUS') return undefined;
     const expenses = dbService.getExpenses();
     if (tx.expense_id) {
       const exact = expenses.find(e => e.id === tx.expense_id);
       if (exact) return exact;
     }
-    const expectedCategory = tx.type === 'WAGE_PAYMENT' ? 'Salaries' : 'Miscellaneous';
+    const expectedCategory = tx.type === 'WAGE_PAYMENT' ? 'Salaries' : (tx.type === 'BONUS' ? 'Bonuses' : 'Miscellaneous');
     const candidates = expenses.filter(e =>
       e.expense_category === expectedCategory &&
       Math.abs(Number(e.amount) - Number(tx.amount)) < 0.01 &&
@@ -7666,7 +7666,7 @@ export const dbService = {
     setLocal(KEYS.EMPLOYEE_TRANSACTIONS, filtered);
 
     let reversedExpense = false;
-    if (reverseLinkedExpense && targetTx && (targetTx.type === 'WAGE_PAYMENT' || targetTx.type === 'LOAN')) {
+    if (reverseLinkedExpense && targetTx && (targetTx.type === 'WAGE_PAYMENT' || targetTx.type === 'LOAN' || targetTx.type === 'BONUS')) {
       const linkedExp = dbService.findLinkedExpenseForEmployeeTx(targetTx);
       if (linkedExp) {
         dbService.deleteExpense(linkedExp.id);

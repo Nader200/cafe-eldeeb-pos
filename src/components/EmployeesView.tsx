@@ -374,7 +374,7 @@ export default function EmployeesView({ onShowSuccessAlert, onShowWarningAlert }
     setTxDate(getLocalDateStr());
     setTxCheckInTime('09:00 ص');
     setTxCheckOutTime('05:00 م');
-    setDeductFromDrawer(type === 'WAGE_PAYMENT' || type === 'LOAN');
+    setDeductFromDrawer(type === 'WAGE_PAYMENT' || type === 'LOAN' || type === 'BONUS');
     setShowTxModal(true);
   };
 
@@ -393,7 +393,7 @@ export default function EmployeesView({ onShowSuccessAlert, onShowWarningAlert }
     if (!selectedEmp) return;
 
     // Check cash in drawer if deducting
-    if (deductFromDrawer && (txType === 'WAGE_PAYMENT' || txType === 'LOAN')) {
+    if (deductFromDrawer && (txType === 'WAGE_PAYMENT' || txType === 'LOAN' || txType === 'BONUS')) {
       const currentDrawerBalance = dbService.getCurrentDrawerBalance();
       if (txAmount > currentDrawerBalance) {
         onShowWarningAlert(`لا يمكن صرف المبلغ كاش لعدم كفاية الرصيد في الدرج حالياً (${currentDrawerBalance} ج.م)`);
@@ -402,10 +402,10 @@ export default function EmployeesView({ onShowSuccessAlert, onShowWarningAlert }
     }
 
     let linkedExpenseId: string | undefined;
-    // If it's a paid wage or loan, and we requested deducting from cash drawer
-    if (deductFromDrawer && (txType === 'WAGE_PAYMENT' || txType === 'LOAN')) {
-      const expCategory = txType === 'WAGE_PAYMENT' ? 'Salaries' : 'Miscellaneous';
-      const desc = `${txType === 'WAGE_PAYMENT' ? 'يومية منصرفة للموظف' : 'سلفة نقدية للموظف'}: ${selectedEmp.name} (${txNotes || 'دون ملاحظات'})`;
+    // If it's a paid wage, loan, or bonus, and we requested deducting from cash drawer
+    if (deductFromDrawer && (txType === 'WAGE_PAYMENT' || txType === 'LOAN' || txType === 'BONUS')) {
+      const expCategory = txType === 'WAGE_PAYMENT' ? 'Salaries' : (txType === 'BONUS' ? 'Bonuses' : 'Miscellaneous');
+      const desc = `${txType === 'WAGE_PAYMENT' ? 'يومية منصرفة للموظف' : (txType === 'BONUS' ? 'صرف مكافأة نقدية للموظف' : 'سلفة نقدية للموظف')}: ${selectedEmp.name} (${txNotes || 'دون ملاحظات'})`;
       const savedExp = dbService.saveExpense(expCategory, desc, txAmount);
       linkedExpenseId = savedExp.id;
     }
@@ -611,6 +611,11 @@ export default function EmployeesView({ onShowSuccessAlert, onShowWarningAlert }
         map[t.employee_id].custom += t.amount;
       } else if (t.type === 'WAGE_PAYMENT') {
         map[t.employee_id].paid += t.amount;
+      } else if (t.type === 'BONUS') {
+        map[t.employee_id].entitlements += t.amount;
+        if (t.expense_id) {
+          map[t.employee_id].paid += t.amount;
+        }
       } else if (t.type === 'CONSUMPTION') {
         map[t.employee_id].drinks += t.amount;
       } else if (t.type === 'ABSENCE') {
@@ -995,6 +1000,13 @@ export default function EmployeesView({ onShowSuccessAlert, onShowWarningAlert }
                           title="استهلاك منتجات من الكافيه"
                         >
                           🥤 استهلاك
+                        </button>
+                        <button
+                          onClick={() => handleOpenTxModal(emp.id, 'BONUS')}
+                          className="px-2 py-1 bg-yellow-950/30 border border-yellow-700/40 text-yellow-400 hover:text-white hover:bg-yellow-900 rounded-lg text-[9px] font-bold cursor-pointer transition-all"
+                          title="صرف مكافأة أو حافز للموظف"
+                        >
+                          ⭐ مكافأة
                         </button>
                         <button
                           onClick={() => handleOpenTxModal(emp.id, 'WAGE_PAYMENT')}
@@ -1578,6 +1590,7 @@ export default function EmployeesView({ onShowSuccessAlert, onShowWarningAlert }
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                   {[
                     { id: 'ENTITLEMENT', label: 'استحقاق يومية (+)' },
+                    { id: 'BONUS', label: 'مكافأة وحافز (+)' },
                     { id: 'WAGE_PAYMENT', label: 'صرف كاش (-)' },
                     { id: 'LOAN', label: 'سلفة نقدية (-)' },
                     { id: 'DRINK_DEDUCTION', label: 'خصم مشروب (-)' },
@@ -1597,7 +1610,7 @@ export default function EmployeesView({ onShowSuccessAlert, onShowWarningAlert }
                           setTxAmount(0);
                         }
                         // Default drawer setting based on transaction type
-                        setDeductFromDrawer(nextType === 'WAGE_PAYMENT' || nextType === 'LOAN');
+                        setDeductFromDrawer(nextType === 'WAGE_PAYMENT' || nextType === 'LOAN' || nextType === 'BONUS');
                       }}
                       className={`py-2 px-1 rounded-xl font-bold text-[9px] text-center border cursor-pointer transition-all ${
                         txType === item.id
@@ -2521,6 +2534,7 @@ export default function EmployeesView({ onShowSuccessAlert, onShowWarningAlert }
                           <td className="py-2.5 px-3 text-[10px] font-mono text-gray-400 whitespace-nowrap">{t.date}</td>
                           <td className="py-2.5 px-3 whitespace-nowrap">
                             {t.type === 'ENTITLEMENT' && <span className="px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-900 text-[9px] font-bold">يومية (+)</span>}
+                            {t.type === 'BONUS' && <span className="px-2 py-0.5 rounded bg-yellow-950 text-yellow-400 border border-yellow-800 text-[9px] font-bold">⭐ مكافأة (+)</span>}
                             {t.type === 'WAGE_PAYMENT' && <span className="px-2 py-0.5 rounded bg-blue-950 text-blue-400 border border-blue-900 text-[9px] font-bold">منصرف كاش (-)</span>}
                             {t.type === 'LOAN' && <span className="px-2 py-0.5 rounded bg-red-950 text-red-400 border border-red-900 text-[9px] font-bold">سلفة (-)</span>}
                             {t.type === 'DRINK_DEDUCTION' && <span className="px-2 py-0.5 rounded bg-amber-950 text-amber-400 border border-amber-900 text-[9px] font-bold">خصم مشروب (-)</span>}
@@ -2536,8 +2550,8 @@ export default function EmployeesView({ onShowSuccessAlert, onShowWarningAlert }
                               </div>
                             )}
                           </td>
-                          <td className={`py-2.5 px-3 font-mono font-bold text-center whitespace-nowrap ${t.type === 'ENTITLEMENT' ? 'text-emerald-400' : (t.type === 'ABSENCE' ? 'text-gray-500' : 'text-red-400')}`}>
-                            {t.type === 'ENTITLEMENT' ? `+${t.amount}` : (t.type === 'ABSENCE' ? '0' : `-${t.amount}`)} ج.م
+                          <td className={`py-2.5 px-3 font-mono font-bold text-center whitespace-nowrap ${t.type === 'ENTITLEMENT' || t.type === 'BONUS' ? 'text-emerald-400' : (t.type === 'ABSENCE' ? 'text-gray-500' : 'text-red-400')}`}>
+                            {t.type === 'ENTITLEMENT' || t.type === 'BONUS' ? `+${t.amount}` : (t.type === 'ABSENCE' ? '0' : `-${t.amount}`)} ج.م
                           </td>
                           <td className="py-2.5 px-3 text-left whitespace-nowrap">
                             <button
