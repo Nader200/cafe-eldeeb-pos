@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { Package, Printer, Calendar, Search, Coffee, DollarSign, Layers, CreditCard, Banknote, Clock, RotateCcw } from 'lucide-react';
 import { dbService } from '../dbService';
 import { Invoice, InvoiceItem, Shift } from '../types';
+import { getEldeebLogoDataUrl } from '../lib/logoSvg';
 
 interface ShiftProductsReportViewProps {
   onShowSuccessAlert: (msg: string) => void;
@@ -171,8 +172,125 @@ export default function ShiftProductsReportView({
   const totalUnits = totalCashUnits + totalCreditUnits + totalOpenUnits;
   const totalRevenueSum = totalCashRevenue + totalCreditRevenue + totalOpenRevenue;
 
+  const settings = dbService.getSettings();
+
   const handlePrint = () => {
-    window.print();
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) return;
+
+    const reportTitle = filterMode === 'CURRENT_SHIFT' ? 'تقرير أصناف الوردية الحالية' : 'تقرير أصناف اليوم بالكامل';
+    const activeShiftName = activeShift?.shift_name || 'وردية العمل';
+
+    const htmlContent = `
+      <html dir="rtl">
+        <head>
+          <title>${reportTitle} - ${settings.cafe_name || 'Cafe Eldeeb'}</title>
+          <style>
+            body { font-family: 'Cairo', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; padding: 25px; color: #111; line-height: 1.5; background: #fff; }
+            .header { text-align: center; border-bottom: 2px solid #d4af37; padding-bottom: 20px; margin-bottom: 25px; }
+            .logo { height: 110px; width: auto; margin: 0 auto 10px; display: block; filter: contrast(115%) brightness(102%); }
+            .cafe-name { font-size: 24px; font-weight: 900; color: #111; margin: 5px 0; }
+            .report-title { font-size: 16px; font-weight: 800; color: #74541e; margin: 5px 0; }
+            .meta-info { font-size: 12px; color: #555; margin-top: 8px; display: flex; justify-content: center; gap: 15px; flex-wrap: wrap; }
+            .badge { display: inline-block; padding: 4px 10px; background: #fffbeb; border: 1.5px solid #d4af37; border-radius: 6px; font-size: 11px; font-weight: 800; color: #111827; }
+            
+            .summary-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 25px; }
+            .summary-box { border: 1px solid #e5e7eb; border-radius: 10px; padding: 10px; text-align: center; background: #f9fafb; }
+            .summary-label { font-size: 10px; font-weight: bold; color: #6b7280; display: block; margin-bottom: 4px; }
+            .summary-value { font-size: 13px; font-weight: 900; font-family: monospace; }
+            
+            .stats-table { width: 100%; border-collapse: collapse; margin-bottom: 30px; font-size: 11px; }
+            .stats-table th, .stats-table td { border: 1px solid #d1d5db; padding: 8px 6px; text-align: right; }
+            .stats-table th { background-color: #f3f4f6; font-weight: 900; color: #1f2937; }
+            .total-row { font-weight: 900; background-color: #fef3c7; }
+            .footer { text-align: center; margin-top: 40px; font-size: 11px; color: #666; border-top: 1px solid #e5e7eb; padding-top: 15px; }
+          </style>
+        </head>
+        <body onload="window.print()">
+          <div class="header">
+            <img src="${getEldeebLogoDataUrl(300, false, 'gold')}" alt="Cafe Eldeeb Logo" class="logo" />
+            <div class="cafe-name">${settings.cafe_name || 'Cafe Eldeeb'}</div>
+            <div class="report-title">${reportTitle} (${activeShiftName})</div>
+            <div class="meta-info">
+              <span>تاريخ التقرير: ${new Date().toLocaleDateString('ar-EG')} - ${new Date().toLocaleTimeString('ar-EG')}</span>
+              <span class="badge">سجل تجارى : ٩٠٠٤٧</span>
+              <span class="badge">بطاقة ضريبية : ٠٨٢-٢٢٧-٧٧٠</span>
+            </div>
+          </div>
+
+          <div class="summary-grid">
+            <div class="summary-box">
+              <span class="summary-label">أصناف الكاش</span>
+              <span class="summary-value" style="color: #047857;">${totalCashUnits} قط (${totalCashRevenue.toLocaleString('ar-EG')} ج)</span>
+            </div>
+            <div class="summary-box">
+              <span class="summary-label">أصناف الآجل</span>
+              <span class="summary-value" style="color: #b45309;">${totalCreditUnits} قط (${totalCreditRevenue.toLocaleString('ar-EG')} ج)</span>
+            </div>
+            <div class="summary-box">
+              <span class="summary-label">أصناف المعلق</span>
+              <span class="summary-value" style="color: #7c3aed;">${totalOpenUnits} قط (${totalOpenRevenue.toLocaleString('ar-EG')} ج)</span>
+            </div>
+            <div class="summary-box">
+              <span class="summary-label">إجمالي الوحدات</span>
+              <span class="summary-value" style="color: #1d4ed8;">${totalUnits} قطعة</span>
+            </div>
+            <div class="summary-box">
+              <span class="summary-label">إجمالي الإيرادات</span>
+              <span class="summary-value" style="color: #b45309;">${totalRevenueSum.toLocaleString('ar-EG')} ج.م</span>
+            </div>
+          </div>
+          
+          <table class="stats-table">
+            <thead>
+              <tr>
+                <th style="width: 35px; text-align: center;">م</th>
+                <th>اسم الصنف</th>
+                <th style="text-align: center;">كاش</th>
+                <th style="text-align: center;">إيراد كاش</th>
+                <th style="text-align: center;">آجل</th>
+                <th style="text-align: center;">إيراد آجل</th>
+                <th style="text-align: center;">معلق</th>
+                <th style="text-align: center;">إيراد معلق</th>
+                <th style="text-align: center;">الإجمالي</th>
+                <th style="text-align: left;">الإيراد الكلي</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${shiftProductsList.length === 0 ? `
+                <tr>
+                  <td colspan="10" style="text-align: center; padding: 30px; color: #6b7280;">لا توجد أصناف أو مبيعات مسجلة في هذه الفترة.</td>
+                </tr>
+              ` : shiftProductsList.map((item, idx) => `
+                <tr>
+                  <td style="text-align: center; font-family: monospace; color: #6b7280;">${idx + 1}</td>
+                  <td style="font-weight: bold; color: #111;">${item.name}</td>
+                  <td style="text-align: center; font-family: monospace; font-weight: bold; color: #047857;">${item.cashCount}</td>
+                  <td style="text-align: center; font-family: monospace;">${item.cashRev.toLocaleString('ar-EG')} ج</td>
+                  <td style="text-align: center; font-family: monospace; font-weight: bold; color: #b45309;">${item.creditCount}</td>
+                  <td style="text-align: center; font-family: monospace;">${item.creditRev.toLocaleString('ar-EG')} ج</td>
+                  <td style="text-align: center; font-family: monospace; font-weight: bold; color: #7c3aed;">${item.openCount}</td>
+                  <td style="text-align: center; font-family: monospace;">${item.openRev.toLocaleString('ar-EG')} ج</td>
+                  <td style="text-align: center; font-family: monospace; font-weight: bold; color: #1d4ed8;">${item.totalCount} قط</td>
+                  <td style="text-align: left; font-family: monospace; font-weight: bold; color: #b45309;">${item.totalRevenue.toLocaleString('ar-EG')} ج.م</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+
+          <div style="margin-top: 40px; display: flex; justify-content: space-between; font-size: 12px; font-weight: bold;">
+            <div>توقيع أمين الوردية: ........................................</div>
+            <div>اعتماد الإدارة: ........................................</div>
+          </div>
+
+          <div class="footer">
+            <p>${settings.receipt_footer || 'شكراً لتعاملكم معنا - كافيه الديب'}</p>
+          </div>
+        </body>
+      </html>
+    `;
+    printWindow.document.write(htmlContent);
+    printWindow.document.close();
   };
 
   const handleResetReport = () => {
