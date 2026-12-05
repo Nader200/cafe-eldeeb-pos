@@ -4025,10 +4025,13 @@ export default function POSView({
             {/* Receipt Inner Styled Box */}
             <div id="receipt-print-area" className="bg-white text-black p-4 rounded-xl font-mono text-xs shadow-inner leading-relaxed select-text flex flex-col items-center">
               
-              {/* Top-Right Commercial Register */}
-              <div className="w-full flex justify-start mb-2">
+              {/* Top-Right Commercial Register & Tax ID */}
+              <div className="w-full flex justify-start mb-2 flex-col gap-1">
                 <span className="inline-block px-2.5 py-1 bg-amber-50 border border-amber-400 rounded-md text-[11px] font-black text-gray-900 font-sans">
                   سجل تجارى : ٩٠٠٤٧
+                </span>
+                <span className="inline-block px-2.5 py-1 bg-amber-50 border border-amber-400 rounded-md text-[11px] font-black text-gray-900 font-sans">
+                  بطاقة ضريبية : ٠٨٢-٢٢٧-٧٧٠
                 </span>
               </div>
 

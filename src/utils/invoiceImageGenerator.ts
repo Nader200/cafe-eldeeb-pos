@@ -566,10 +566,11 @@ export async function createInvoiceReceiptImage({
     fFooter
   );
 
-  // Commercial Register top-right box
+  // Commercial Register & Tax ID top-right box
   const commercialRegText = 'سجل تجارى : ٩٠٠٤٧';
-  const fCommReg = `700 14px ${CANVAS_FONT_FAMILY}`;
-  const commRegBoxH = 30;
+  const taxIdText = 'بطاقة ضريبية : ٠٨٢-٢٢٧-٧٧٠';
+  const fCommReg = `700 13px ${CANVAS_FONT_FAMILY}`;
+  const commRegBoxH = 58;
 
   // Vodafone Cash payment transfer notice box
   const vodafoneTransferNumber = (settings?.vodafone_cash_number || '').trim() || '01094793701';
@@ -647,10 +648,10 @@ export async function createInvoiceReceiptImage({
 
   let y = padTop;
 
-  // 0. Top-Right Commercial Register Box
+  // 0. Top-Right Commercial Register & Tax ID Box
   ctx.save();
   ctx.font = fCommReg;
-  const commRegTextW = ctx.measureText(commercialRegText).width;
+  const commRegTextW = Math.max(ctx.measureText(commercialRegText).width, ctx.measureText(taxIdText).width);
   const commRegBoxW = Math.min(contentW, commRegTextW + 24);
   const commRegBoxX = rightX - commRegBoxW;
   const commRegBoxY = y;
@@ -665,7 +666,17 @@ export async function createInvoiceReceiptImage({
     ctx,
     commercialRegText,
     commRegBoxX + commRegBoxW / 2,
-    commRegBoxY + commRegBoxH / 2 + 0.5,
+    commRegBoxY + 16,
+    'center',
+    fCommReg,
+    '#111827',
+    'rtl'
+  );
+  drawTextSegment(
+    ctx,
+    taxIdText,
+    commRegBoxX + commRegBoxW / 2,
+    commRegBoxY + 41,
     'center',
     fCommReg,
     '#111827',

@@ -135,8 +135,9 @@ export async function createInvoicePDF({
   renderDiv.innerHTML = `
     <div style="background: #ffffff; width: 100%; box-sizing: border-box; border: 1px solid #e5e7eb; padding: 30px; border-radius: 12px; font-family: 'Cairo', -apple-system, BlinkMacSystemFont, 'Segoe UI', Tahoma, sans-serif; direction: rtl; letter-spacing: normal;">
       
-      <div style="text-align: right; margin-bottom: 10px;">
+      <div style="text-align: right; margin-bottom: 10px; display: flex; flex-direction: column; gap: 5px; align-items: flex-start;">
         <span style="display: inline-block; padding: 5px 12px; background-color: #fffbeb; border: 1.5px solid #d4af37; border-radius: 8px; font-size: 14px; font-weight: 800; color: #111827;">سجل تجارى : ٩٠٠٤٧</span>
+        <span style="display: inline-block; padding: 5px 12px; background-color: #fffbeb; border: 1.5px solid #d4af37; border-radius: 8px; font-size: 14px; font-weight: 800; color: #111827;">بطاقة ضريبية : ٠٨٢-٢٢٧-٧٧٠</span>
       </div>
 
       <!-- HEADER matching Customer Statement -->
