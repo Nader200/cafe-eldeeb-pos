@@ -9430,6 +9430,21 @@ export const dbService = {
     return dbService.calculateShiftMetrics(active);
   },
 
+  resetActiveShiftReport: (): void => {
+    const shifts = dbService.getShifts();
+    const idx = shifts.findIndex(s => s.status === 'OPEN' || s.status === 'PENDING_HANDOVER');
+    const nowIso = new Date().toISOString();
+    if (idx > -1) {
+      shifts[idx].started_at = nowIso;
+      shifts[idx].last_reset_at = nowIso;
+      setLocal(KEYS.SHIFTS, shifts);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('shift_updated'));
+        window.dispatchEvent(new CustomEvent('cafe_db_synced_remote'));
+      }
+    }
+  },
+
   getShiftHandovers: (): ShiftHandover[] => {
     return getLocal<ShiftHandover[]>(KEYS.SHIFT_HANDOVERS, []);
   },

@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Package, Printer, Calendar, Search, Coffee, DollarSign, Layers, CreditCard, Banknote, Clock } from 'lucide-react';
+import { Package, Printer, Calendar, Search, Coffee, DollarSign, Layers, CreditCard, Banknote, Clock, RotateCcw } from 'lucide-react';
 import { dbService } from '../dbService';
 import { Invoice, InvoiceItem, Shift } from '../types';
 
@@ -175,6 +175,14 @@ export default function ShiftProductsReportView({
     window.print();
   };
 
+  const handleResetReport = () => {
+    dbService.resetActiveShiftReport();
+    onShowSuccessAlert('تم تصفير تقرير الوردية الحالية وبدء وردية جديدة بنجاح! 🔄');
+    setTimeout(() => {
+      window.location.reload();
+    }, 800);
+  };
+
   return (
     <div className="space-y-6 animate-fade-in" dir="rtl">
       {/* Header & Controls */}
@@ -212,6 +220,15 @@ export default function ShiftProductsReportView({
               اليوم بالكامل
             </button>
           </div>
+
+          <button
+            onClick={handleResetReport}
+            className="px-4 py-2.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 rounded-xl transition-all cursor-pointer flex items-center gap-2 text-xs font-black"
+            title="تصفير تقرير الوردية الحالية وبدء وردية جديدة بنظافة"
+          >
+            <RotateCcw className="w-4 h-4" />
+            <span>بدء وردية جديدة (تصفير)</span>
+          </button>
 
           <button
             onClick={handlePrint}
