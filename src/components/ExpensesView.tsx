@@ -717,7 +717,9 @@ export default function ExpensesView({ onShowSuccessAlert, onShowWarningAlert }:
                           {e.description}
                         </td>
                         <td className="py-3.5 px-2">
-                          {payMethod === 'CASH' && (
+                          {e.notes?.includes('الخزنة الخاصة') ? (
+                            <span className="px-2 py-0.5 rounded-md bg-gold-500/15 border border-gold-500/30 text-gold-300 text-[9px] font-black">🔒 مدفوع من الخزنة الخاصة</span>
+                          ) : payMethod === 'CASH' && (
                             <span className="px-2 py-0.5 rounded-md bg-red-500/10 border border-red-500/20 text-red-400 text-[9px] font-bold">💵 كاش الدرج</span>
                           )}
                           {payMethod === 'BANK' && (

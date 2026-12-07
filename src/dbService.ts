@@ -5479,7 +5479,7 @@ export const dbService = {
         options.expenseCategory || 'مصروفات الخزنة الخاصة',
         noteText,
         cleanAmount,
-        `مسجل تلقائياً من سحب الخزنة الخاصة بواسطة ${op}`,
+        `[🔒 مدفوع من الخزنة الخاصة] ${noteText} - بواسطة ${op}`,
         'CASH',
         undefined,
         undefined,
