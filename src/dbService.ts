@@ -9668,6 +9668,7 @@ export const dbService = {
     // 3. Manual Cash Movements, Vodafone Cash Adjustments & Drawer-Only Cash Operations
     cashMovements.forEach(cm => {
       if (!cm.created_at || cm.transaction_type === 'DRAWER_RESET' || cm.transaction_type === 'OPENING_CASH') return;
+      if (cm.notes?.includes('الخزنة الخاصة')) return;
       const cmTime = new Date(cm.created_at).getTime();
       if (cmTime >= startTime && cmTime <= endTime) {
         if (cm.transaction_type === 'CASH_ADJUSTMENT_ADD' || cm.transaction_type === 'SHORTAGE_SETTLEMENT') {
@@ -9691,9 +9692,10 @@ export const dbService = {
       }
     });
 
-    // 4. Cash Expenses
+    // 4. Cash Expenses (excluding Private Safe expenses)
     expenses.forEach(exp => {
-      if (!exp.payment_method || exp.payment_method === 'CASH') {
+      const isPrivateSafeExpense = exp.notes?.includes('الخزنة الخاصة') || exp.expense_category === 'مصروفات الخزنة الخاصة';
+      if (!isPrivateSafeExpense && (!exp.payment_method || exp.payment_method === 'CASH')) {
         const expTime = new Date(exp.created_at || exp.expense_date).getTime();
         if (expTime >= startTime && expTime <= endTime) {
           cashOut += exp.amount;
