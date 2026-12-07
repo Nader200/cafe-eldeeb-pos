@@ -5043,18 +5043,52 @@ export const dbService = {
   },
 
   syncBookBalanceToActual: (targetAmount: number, notes: string, user: string) => {
-    const drawer = dbService.getActiveDrawer();
-    const currentExpected = Math.round((drawer.opening_balance + drawer.cash_in - drawer.cash_out) * 100) / 100;
-    const diff = Math.round((targetAmount - currentExpected) * 100) / 100;
-    if (diff === 0) return;
+    const drawers = dbService.getCashDrawers();
+    const activeDrawerIdx = drawers.findIndex(d => d.closing_balance === null);
+    let currentDrawerExpected = 0;
+    if (activeDrawerIdx > -1) {
+      currentDrawerExpected = Math.round((drawers[activeDrawerIdx].opening_balance + drawers[activeDrawerIdx].cash_in - drawers[activeDrawerIdx].cash_out) * 100) / 100;
+      const diff = Math.round((targetAmount - currentDrawerExpected) * 100) / 100;
+      if (diff > 0) {
+        drawers[activeDrawerIdx].cash_in = Math.round((drawers[activeDrawerIdx].cash_in + diff) * 100) / 100;
+      } else if (diff < 0) {
+        drawers[activeDrawerIdx].cash_out = Math.round((drawers[activeDrawerIdx].cash_out + Math.abs(diff)) * 100) / 100;
+      }
+      drawers[activeDrawerIdx].updated_at = new Date().toISOString();
+      setLocal(KEYS.CASH_DRAWERS, drawers);
+    }
+
+    const shifts = dbService.getShifts();
+    const activeShiftIdx = shifts.findIndex(s => s.status === 'OPEN' || s.status === 'PENDING_HANDOVER');
+    if (activeShiftIdx > -1) {
+      const calculated = dbService.calculateShiftMetrics(shifts[activeShiftIdx]);
+      const currentShiftExpected = calculated.expected_cash;
+      const diffShift = Math.round((targetAmount - currentShiftExpected) * 100) / 100;
+      if (diffShift !== 0) {
+        shifts[activeShiftIdx].opening_balance = Math.round((shifts[activeShiftIdx].opening_balance + diffShift) * 100) / 100;
+      }
+      shifts[activeShiftIdx].updated_at = new Date().toISOString();
+      setLocal(KEYS.SHIFTS, shifts);
+    }
 
     const op = user || 'Administrator';
-    const cleanNotes = notes?.trim() || `موازنة وتعديل الرصيد الدفتري ليطابق الفعلي (${targetAmount} ج.م)`;
+    const cleanNotes = notes?.trim() || `موازنة وتعديل رصيد الدرج والوردية ليطابق الفعلي (${targetAmount} ج.م)`;
+    
+    dbService.saveCashMovement({
+      previous_balance: currentDrawerExpected,
+      transaction_type: 'CASH_ADJUSTMENT_ADD',
+      amount: Math.abs(targetAmount - currentDrawerExpected),
+      new_balance: targetAmount,
+      date: new Date().toISOString().split('T')[0],
+      time: new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' }),
+      user: op,
+      notes: cleanNotes
+    });
 
-    if (diff > 0) {
-      dbService.adjustCash('ADD', diff, 'تسوية وموازنة رصيد الدرج', cleanNotes, op);
-    } else {
-      dbService.adjustCash('WITHDRAW', Math.abs(diff), 'تسوية وموازنة رصيد الدرج', cleanNotes, op);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('shift_updated'));
+      window.dispatchEvent(new CustomEvent('safe_updated'));
+      window.dispatchEvent(new CustomEvent('cafe_db_synced_remote'));
     }
   },
 
