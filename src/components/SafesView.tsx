@@ -51,10 +51,7 @@ export default function SafesView({
   const [privateSafeBalance, setPrivateSafeBalance] = useState<number>(() => dbService.getSafeBalance('PRIVATE_SAFE'));
   const [rentBoxBalance, setRentBoxBalance] = useState<number>(() => dbService.getSafeBalance('RENT_BOX'));
   const [gamiaBoxBalance, setGamiaBoxBalance] = useState<number>(() => dbService.getSafeBalance('GAMIA_BOX'));
-  const [drawerBalance, setDrawerBalance] = useState<number>(() => {
-    const d = dbService.getActiveDrawer();
-    return Math.round((d.opening_balance + d.cash_in - d.cash_out) * 100) / 100;
-  });
+  const [drawerBalance, setDrawerBalance] = useState<number>(() => dbService.getCurrentDrawerBalance());
 
   // Auto-transfer config from settings
   const [autoTransferEnabled, setAutoTransferEnabled] = useState<boolean>(
@@ -133,8 +130,7 @@ export default function SafesView({
     setPrivateSafeBalance(dbService.getSafeBalance('PRIVATE_SAFE'));
     setRentBoxBalance(dbService.getSafeBalance('RENT_BOX'));
     setGamiaBoxBalance(dbService.getSafeBalance('GAMIA_BOX'));
-    const d = dbService.getActiveDrawer();
-    setDrawerBalance(Math.round((d.opening_balance + d.cash_in - d.cash_out) * 100) / 100);
+    setDrawerBalance(dbService.getCurrentDrawerBalance());
     setShortages(dbService.getDailyShortages());
     setTotalPendingShortage(dbService.getTotalPendingShortage());
     const freshSettings = dbService.getSettings();

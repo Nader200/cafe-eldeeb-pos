@@ -5322,8 +5322,7 @@ export const dbService = {
     const finalNote = notes?.trim() || defaultNote;
 
     if (deductFromDrawer) {
-      const activeDrawer = dbService.getActiveDrawer();
-      const drawerAvail = Math.round((activeDrawer.opening_balance + activeDrawer.cash_in - activeDrawer.cash_out) * 100) / 100;
+      const drawerAvail = dbService.getCurrentDrawerBalance();
       if (cleanAmount > drawerAvail) {
         throw new Error(`رصيد الدرج الحالي (${drawerAvail} ج.م) لا يكفي لخصم مبلغ ${boxLabel}!`);
       }
