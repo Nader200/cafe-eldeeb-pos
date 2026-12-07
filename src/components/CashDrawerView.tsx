@@ -19,7 +19,8 @@ import {
   Printer,
   RotateCcw,
   ShieldCheck,
-  ArrowLeftRight
+  ArrowLeftRight,
+  Sparkles
 } from 'lucide-react';
 import { dbService } from '../dbService';
 import { getEldeebLogoDataUrl } from '../lib/logoSvg';
@@ -106,6 +107,28 @@ export default function CashDrawerView({
   const expectedCash = activeDrawer.opening_balance + activeDrawer.cash_in - activeDrawer.cash_out;
 
   // Handles
+  const handleSyncBalance = async () => {
+    const input = window.prompt(`أدخل المبلغ النقدي الفعلي الموجود بالدرج حالياً (مثال: 2000):`, String(expectedCash < 0 ? 0 : expectedCash));
+    if (input === null) return;
+    const target = parseFloat(input);
+    if (isNaN(target) || target < 0) {
+      onShowWarningAlert('يرجى إدخال مبلغ صحيح.');
+      return;
+    }
+    const pin = window.prompt('يرجى إدخال رمز الأمان PIN للمسؤول لتأكيد التسوية والموازنة:');
+    if (pin !== settings.pin_code) {
+      onShowWarningAlert('رمز الأمان PIN غير صحيح!');
+      return;
+    }
+    try {
+      dbService.syncBookBalanceToActual(target, 'موازنة رصيد الدرج الدفتري ليطابق الفعلي', currentUser?.name || 'الأدمن');
+      onShowSuccessAlert(`تم موازنة وتعديل الرصيد الدفتري ليصبح مطابقاً للفعلي (${target.toLocaleString()} ج.م) بنجاح! ✨`);
+      refreshData();
+    } catch (err: any) {
+      onShowWarningAlert(err?.message || 'فشلت عملية الموازنة');
+    }
+  };
+
   const handleSetOpeningCashSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (openingPin !== settings.pin_code) {
@@ -402,15 +425,27 @@ export default function CashDrawerView({
           </div>
 
           {isAdmin && (
-            <button
-              type="button"
-              onClick={() => setShowResetDrawerModal(true)}
-              className="px-4 py-3 bg-red-950/60 hover:bg-red-600 text-red-300 hover:text-white border border-red-500/40 rounded-2xl text-xs font-black transition-all cursor-pointer flex items-center gap-2 shadow-md active:scale-95"
-              title="تصفير حساب الدرج والوردية الحالية (للأدمن فقط)"
-            >
-              <RotateCcw className="w-4 h-4" />
-              <span>تصفير حساب الدرج (للأدمن فقط)</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleSyncBalance}
+                className="px-4 py-3 bg-gold-500/15 hover:bg-gold-500/30 text-gold-300 border border-gold-500/40 rounded-2xl text-xs font-black transition-all cursor-pointer flex items-center gap-2 shadow-md active:scale-95"
+                title="موازنة وتعديل الرصيد الدفتري ليطابق الفعلي بنقرة واحدة"
+              >
+                <Sparkles className="w-4 h-4" />
+                <span>موازنة الرصيد للفعلي ✨</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowResetDrawerModal(true)}
+                className="px-4 py-3 bg-red-950/60 hover:bg-red-600 text-red-300 hover:text-white border border-red-500/40 rounded-2xl text-xs font-black transition-all cursor-pointer flex items-center gap-2 shadow-md active:scale-95"
+                title="تصفير حساب الدرج والوردية الحالية (للأدمن فقط)"
+              >
+                <RotateCcw className="w-4 h-4" />
+                <span>تصفير حساب الدرج (للأدمن فقط)</span>
+              </button>
+            </div>
           )}
         </div>
       </div>

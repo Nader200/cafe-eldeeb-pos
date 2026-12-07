@@ -5042,6 +5042,22 @@ export const dbService = {
     }
   },
 
+  syncBookBalanceToActual: (targetAmount: number, notes: string, user: string) => {
+    const drawer = dbService.getActiveDrawer();
+    const currentExpected = Math.round((drawer.opening_balance + drawer.cash_in - drawer.cash_out) * 100) / 100;
+    const diff = Math.round((targetAmount - currentExpected) * 100) / 100;
+    if (diff === 0) return;
+
+    const op = user || 'Administrator';
+    const cleanNotes = notes?.trim() || `موازنة وتعديل الرصيد الدفتري ليطابق الفعلي (${targetAmount} ج.م)`;
+
+    if (diff > 0) {
+      dbService.adjustCash('ADD', diff, 'تسوية وموازنة رصيد الدرج', cleanNotes, op);
+    } else {
+      dbService.adjustCash('WITHDRAW', Math.abs(diff), 'تسوية وموازنة رصيد الدرج', cleanNotes, op);
+    }
+  },
+
   // --- Admin Verification Helper for Drawer Reset & Safes ---
   verifyAdminActionCredential: async (credential: string): Promise<boolean> => {
     const trimmed = String(credential || '').trim();
