@@ -1874,3 +1874,143 @@ export async function shareCustomerStatementImageToWhatsApp({
     if (onError) onError(err?.message || 'حدث خطأ أثناء تحويل كشف الحساب إلى صورة لإرسالها عبر الواتساب');
   }
 }
+
+export async function generateBeinSportsPoster(settings: AppSettings): Promise<string> {
+  const canvas = document.createElement('canvas');
+  canvas.width = 900;
+  canvas.height = 1200;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return '';
+
+  // 1. Background
+  const grad = ctx.createLinearGradient(0, 0, 0, 1200);
+  grad.addColorStop(0, '#080602');
+  grad.addColorStop(0.5, '#120d04');
+  grad.addColorStop(1, '#080602');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 900, 1200);
+
+  // 2. Gold border frame
+  ctx.strokeStyle = '#d4af37';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(20, 20, 860, 1160);
+  ctx.strokeStyle = 'rgba(212, 175, 55, 0.3)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(26, 26, 848, 1148);
+
+  // 3. Cafe Logo (Wolf logo)
+  const logoUrl = getEldeebLogoDataUrl(300, false, 'gold');
+  const logoImg = await loadImageElement(logoUrl);
+  if (logoImg) {
+    ctx.drawImage(logoImg, 375, 50, 150, 150);
+  }
+
+  // 4. Cafe Name & Tax ID
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 26px "Cairo", Tahoma, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(settings.cafe_name || 'Cafe Eldeeb - كافيه الديب', 450, 225);
+
+  ctx.fillStyle = '#d4af37';
+  ctx.font = 'bold 14px "Cairo", Tahoma, sans-serif';
+  ctx.fillText(`سجل تجارى : ٩٠٠٤٧   |   بطاقة ضريبية : ٠٨٢-٢٢٧-٧٧٠`, 450, 255);
+
+  // Divider
+  ctx.strokeStyle = 'rgba(212, 175, 55, 0.4)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(100, 280);
+  ctx.lineTo(800, 280);
+  ctx.stroke();
+
+  // 5. beIN SPORTS Header Box (Purple / Magenta Brand Gradient)
+  const beinGrad = ctx.createLinearGradient(150, 320, 750, 440);
+  beinGrad.addColorStop(0, '#4a0e4e');
+  beinGrad.addColorStop(0.5, '#7b1fa2');
+  beinGrad.addColorStop(1, '#4a0e4e');
+  ctx.fillStyle = beinGrad;
+  ctx.beginPath();
+  ctx.roundRect(120, 310, 660, 110, 16);
+  ctx.fill();
+  ctx.strokeStyle = '#e040fb';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 42px "Cairo", Tahoma, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('beIN SPORTS', 450, 375);
+
+  ctx.fillStyle = '#ffeb3b';
+  ctx.font = 'bold 15px "Cairo", Tahoma, sans-serif';
+  ctx.fillText('البث الحي والحصري للبطولات الكبرى', 450, 405);
+
+  // 6. Main Announcement Card
+  ctx.fillStyle = 'rgba(25, 20, 10, 0.9)';
+  ctx.beginPath();
+  ctx.roundRect(80, 470, 740, 420, 24);
+  ctx.fill();
+  ctx.strokeStyle = '#d4af37';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  // Trophy / Football decorative icon or badge
+  ctx.fillStyle = '#d4af37';
+  ctx.font = 'bold 50px "Cairo", Tahoma, sans-serif';
+  ctx.fillText('🏆⚽', 450, 550);
+
+  ctx.fillStyle = '#ffecb3';
+  ctx.font = 'bold 36px "Cairo", Tahoma, sans-serif';
+  ctx.fillText('تابعوا معنا', 450, 630);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 32px "Cairo", Tahoma, sans-serif';
+  ctx.fillText('مباريات الدورى الأوروبي', 450, 695);
+
+  ctx.fillStyle = '#d4af37';
+  ctx.font = 'bold 30px "Cairo", Tahoma, sans-serif';
+  ctx.fillText('وجميع البطولات الكبرى', 450, 755);
+
+  ctx.fillStyle = '#b0bec5';
+  ctx.font = '16px "Cairo", Tahoma, sans-serif';
+  ctx.fillText('استمتعوا بأقوى أجواء المشاهدة والضيافة الملكية في كافيه الديب', 450, 825);
+
+  // 7. Footer Address & Phone
+  ctx.fillStyle = '#d4af37';
+  ctx.font = 'bold 15px "Cairo", Tahoma, sans-serif';
+  ctx.fillText('شطئ النخيل ش 37 بين ش 6 و 4 - الإسكندرية   |   الهاتف: 01094793701', 450, 970);
+
+  ctx.fillStyle = '#888888';
+  ctx.font = '13px "Cairo", Tahoma, sans-serif';
+  ctx.fillText(settings.receipt_footer || 'شكراً لتعاملكم معنا - كافيه الديب', 450, 1010);
+
+  return canvas.toDataURL('image/png');
+}
+
+export async function downloadBeinSportsPosterImage(
+  settings: AppSettings,
+  onSuccess?: (msg: string) => void,
+  onError?: (msg: string) => void
+) {
+  try {
+    const dataUrl = await generateBeinSportsPoster(settings);
+    if (!dataUrl) {
+      if (onError) onError('فشل توليد صورة إعلان بين سبورت');
+      return;
+    }
+    const downloadLink = document.createElement('a');
+    downloadLink.href = dataUrl;
+    downloadLink.download = `bein-sports-announcement-${Date.now()}.png`;
+    downloadLink.style.display = 'none';
+    document.body.appendChild(downloadLink);
+    downloadLink.click();
+    document.body.removeChild(downloadLink);
+
+    if (onSuccess) {
+      onSuccess('تم تحميل صورة إعلان مباريات beIN SPORTS بنجاح! ⚽📸');
+    }
+  } catch (err: any) {
+    if (onError) onError(err?.message || 'حدث خطأ أثناء تحميل صورة الإعلان');
+  }
+}
+
