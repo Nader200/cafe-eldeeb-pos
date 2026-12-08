@@ -1954,31 +1954,47 @@ export async function generateBeinSportsPoster(settings: AppSettings): Promise<s
   ctx.lineWidth = 3;
   ctx.stroke();
 
+  // Decorative Player / Football Badges
+  ctx.fillStyle = 'rgba(212, 175, 55, 0.15)';
+  ctx.beginPath();
+  ctx.arc(150, 560, 45, 0, Math.PI * 2);
+  ctx.arc(750, 560, 45, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#d4af37';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.fillStyle = '#ffecb3';
+  ctx.font = 'bold 24px "Cairo", Tahoma, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('⚽', 150, 568);
+  ctx.fillText('⭐', 750, 568);
+
   // Trophy / Football decorative icon or badge
   ctx.fillStyle = '#d4af37';
   ctx.font = 'bold 50px "Cairo", Tahoma, sans-serif';
-  ctx.fillText('🏆⚽', 450, 550);
+  ctx.fillText('🏆', 450, 545);
 
   ctx.fillStyle = '#ffecb3';
   ctx.font = 'bold 36px "Cairo", Tahoma, sans-serif';
-  ctx.fillText('تابعوا معنا', 450, 630);
+  ctx.fillText('تابعوا معنا', 450, 620);
 
   ctx.fillStyle = '#ffffff';
   ctx.font = 'bold 32px "Cairo", Tahoma, sans-serif';
-  ctx.fillText('مباريات الدورى الأوروبي', 450, 695);
+  ctx.fillText('مباريات الدوري الأوروبي', 450, 685);
 
   ctx.fillStyle = '#d4af37';
   ctx.font = 'bold 30px "Cairo", Tahoma, sans-serif';
-  ctx.fillText('وجميع البطولات الكبرى', 450, 755);
+  ctx.fillText('وجميع البطولات الكبرى', 450, 745);
 
   ctx.fillStyle = '#b0bec5';
   ctx.font = '16px "Cairo", Tahoma, sans-serif';
-  ctx.fillText('استمتعوا بأقوى أجواء المشاهدة والضيافة الملكية في كافيه الديب', 450, 825);
+  ctx.fillText('استمتعوا بأقوى أجواء المشاهدة والضيافة الملكية في كافيه الديب', 450, 815);
 
   // 7. Footer Address & Phone
   ctx.fillStyle = '#d4af37';
   ctx.font = 'bold 15px "Cairo", Tahoma, sans-serif';
-  ctx.fillText('شطئ النخيل ش 37 بين ش 6 و 4 - الإسكندرية   |   الهاتف: 01094793701', 450, 970);
+  ctx.fillText('شاطئ النخيل ش 37 بين ش 6 و 4 - الإسكندرية   |   الهاتف: 01094793701', 450, 970);
 
   ctx.fillStyle = '#888888';
   ctx.font = '13px "Cairo", Tahoma, sans-serif';
