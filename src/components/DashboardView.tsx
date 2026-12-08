@@ -73,7 +73,6 @@ import ShiftHandoverModal from './ShiftHandoverModal';
 import ResetCashDrawerModal from './ResetCashDrawerModal';
 import VodafoneCashModal from './VodafoneCashModal';
 import { useAuth } from '../contexts/AuthContext';
-import { downloadBeinSportsPosterImage } from '../utils/invoiceImageGenerator';
 
 interface DashboardViewProps {
   settings: AppSettings;
@@ -974,7 +973,7 @@ export default function DashboardView({
       </div>
 
       {/* STANDALONE SHIFT PRODUCTS REPORT ACCESS BUTTON */}
-      <div className="w-full max-w-lg lg:max-w-5xl mx-auto space-y-3">
+      <div className="w-full max-w-lg lg:max-w-5xl mx-auto">
         <button
           type="button"
           onClick={() => onNavigate('shift-products')}
@@ -990,23 +989,6 @@ export default function DashboardView({
             </div>
           </div>
           <ChevronLeft className="w-5 h-5 text-gold-400 group-hover:-translate-x-1 transition-transform" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => downloadBeinSportsPosterImage(settings, (msg) => alert(msg), (err) => alert(err))}
-          className="w-full py-4 bg-gradient-to-r from-purple-950/60 via-fuchsia-950/40 to-purple-950/60 hover:from-purple-900/70 hover:to-fuchsia-900/50 border border-fuchsia-500/50 rounded-2xl flex items-center justify-between px-6 text-fuchsia-300 hover:text-white transition-all shadow-[0_0_20px_rgba(217,70,239,0.15)] cursor-pointer group"
-        >
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-fuchsia-500/20 border border-fuchsia-500/40 flex items-center justify-center text-fuchsia-400 group-hover:scale-110 transition-transform">
-              <Gamepad2 className="w-5 h-5" />
-            </div>
-            <div className="text-right">
-              <span className="text-sm font-black block">⚽ إنشاء وتحميل إعلان مباريات beIN SPORTS (الدوري الأوروبي والبطولات)</span>
-              <span className="text-[11px] text-gray-300 font-medium">توليد وتحميل صورة إعلان ملكية مخصصة لشاشات الكافيه والواتساب</span>
-            </div>
-          </div>
-          <ChevronLeft className="w-5 h-5 text-fuchsia-400 group-hover:-translate-x-1 transition-transform" />
         </button>
       </div>
 

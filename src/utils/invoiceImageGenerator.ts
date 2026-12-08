@@ -1115,7 +1115,7 @@ export async function shareInvoiceImageToWhatsApp({
       }
     }
 
-    msgLines.push('', 'شكراً لتعاملكم مع كافيه الديب ☕');
+    msgLines.push('', '⚽ تابعوا معنا مباريات الدوري الأوروبي وجميع البطولات الكبرى في كافيه الديب!', 'شكراً لتعاملكم مع كافيه الديب ☕');
     const message = msgLines.join('\n');
     const encodedText = encodeURIComponent(message);
     const whatsappUrl = cleanPhone
