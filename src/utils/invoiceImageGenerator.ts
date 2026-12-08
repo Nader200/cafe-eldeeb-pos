@@ -628,6 +628,13 @@ export async function createInvoiceReceiptImage({
   // Vodafone Cash Transfer Box
   totalH += vodafoneBoxH + 24;
 
+  // Promo Banner Box (beIN SPORTS)
+  const promoText = '⚽ تابعوا معنا مباريات الدوري الأوروبي وجميع البطولات الكبرى';
+  const fPromo = `700 12.5px ${CANVAS_FONT_FAMILY}`;
+  const promoLines = wrapCanvasText(mCtx, promoText, contentW - 24, fPromo);
+  const promoBoxH = promoLines.length * 22 + 18;
+  totalH += promoBoxH + 16;
+
   // Footer
   totalH += 14 + footerLines.length * 20 + padBottom;
 
@@ -1003,6 +1010,36 @@ export async function createInvoiceReceiptImage({
     drawDashedLine(ctx, leftX, rightX, y, '#9ca3af');
     y += 14;
   }
+
+  // 8.6 Promo Banner Box (beIN SPORTS)
+  const promoBoxY = y;
+  ctx.save();
+  ctx.fillStyle = '#faf5ff';
+  ctx.strokeStyle = '#d4af37';
+  ctx.lineWidth = 1.5;
+  drawRoundedRectPath(ctx, leftX, promoBoxY, contentW, promoBoxH, 8);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  let py = promoBoxY + 9;
+  for (const pLine of promoLines) {
+    drawTextSegment(
+      ctx,
+      pLine,
+      width / 2,
+      py + 11,
+      'center',
+      fPromo,
+      '#7e22ce',
+      isPureLtrText(pLine) ? 'ltr' : 'rtl'
+    );
+    py += 22;
+  }
+
+  y = promoBoxY + promoBoxH + 12;
+  drawDashedLine(ctx, leftX, rightX, y, '#d4af37');
+  y += 14;
 
   // 9. Footer
   for (const fLine of footerLines) {
